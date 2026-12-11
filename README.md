@@ -78,6 +78,23 @@ npm run tauri:build
 
 ---
 
+## Releases pelo GitHub Actions
+
+O workflow `.github/workflows/release.yml` executa builds nativos separados para macOS Apple Silicon, macOS Intel e Windows x64. Cada build é validado antes de seus arquivos serem reunidos; somente depois o workflow publica uma única GitHub Release com os instaladores/portáveis e os respectivos arquivos SHA-256.
+
+Para publicar uma versão, atualize as versões do app conforme necessário, faça o commit e envie uma tag semântica `vX.Y.Z`:
+
+```bash
+git tag vX.Y.Z
+git push origin vX.Y.Z
+```
+
+Também é possível usar **Run workflow** na aba Actions para testar os três builds. Esse disparo manual só guarda os artefatos do workflow e não cria uma GitHub Release.
+
+Os builds são deliberadamente sem assinatura e sem notarização enquanto não há certificados. O macOS pode mostrar um aviso do Gatekeeper e o Windows pode mostrar um aviso do SmartScreen. Baixe apenas pela GitHub Release oficial e confira o arquivo `.sha256` correspondente. Para adicionar assinatura posteriormente, inclua os passos de assinatura/notarização no job de build antes do estágio dos arquivos; o fluxo de publicação permanece igual.
+
+---
+
 ## Build no Windows
 
 ### Pré-requisitos

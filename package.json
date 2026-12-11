@@ -7,6 +7,7 @@
     "preview": "npm run preview --prefix apps/desktop",
     "tauri:dev": "npm run tauri:dev --prefix apps/desktop",
     "tauri:build": "node scripts/prepare-bundle.mjs && npm run tauri:build --prefix apps/desktop && node scripts/attach-portable.mjs",
-    "desktop:install": "npm install --prefix apps/desktop"
+    "desktop:install": "npm install --prefix apps/desktop",
+    "test:release-config": "node --test test/release-config.test.mjs"
   }
 }

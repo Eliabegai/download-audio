@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import struct
 import zipfile
@@ -13,18 +14,11 @@ FOOTER = 16
 ROOT = Path(__file__).resolve().parents[1]
 RESOURCES = ROOT / "apps" / "desktop" / "src-tauri" / "resources"
 SRC = ROOT / "src"
-EXE = ROOT / "apps" / "desktop" / "src-tauri" / "target" / "release" / "downloader_pro_desktop.exe"
-PORTABLE = (
-    ROOT
-    / "apps"
-    / "desktop"
-    / "src-tauri"
-    / "target"
-    / "release"
-    / "bundle"
-    / "portable"
-    / "Downloader Pro.exe"
-)
+TARGET_DIR = ROOT / "apps" / "desktop" / "src-tauri" / "target"
+if target := os.environ.get("TAURI_TARGET"):
+    TARGET_DIR /= target
+EXE = TARGET_DIR / "release" / "downloader_pro_desktop.exe"
+PORTABLE = TARGET_DIR / "release" / "bundle" / "portable" / "Downloader Pro.exe"
 
 
 def strip_payload(path: Path) -> None:

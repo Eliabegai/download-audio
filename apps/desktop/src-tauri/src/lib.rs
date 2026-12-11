@@ -19,18 +19,18 @@ static RUNTIME_ERROR: OnceLock<String> = OnceLock::new();
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-fn hide_console(cmd: &mut Command) {
+fn hide_console(_cmd: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        _cmd.creation_flags(CREATE_NO_WINDOW);
     }
 }
 
-fn hide_console_tokio(cmd: &mut tokio::process::Command) {
+fn hide_console_tokio(_cmd: &mut tokio::process::Command) {
     #[cfg(windows)]
     {
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        _cmd.creation_flags(CREATE_NO_WINDOW);
     }
 }
 
@@ -541,8 +541,7 @@ async fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Resu
     let stderr_text = stderr_task.await.unwrap_or_default();
     stdout_task
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e)?;
+        .map_err(|e| e.to_string())??;
 
     if !status.success() {
         let msg = stderr_text.trim();

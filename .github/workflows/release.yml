@@ -1,33 +1,40 @@
 name: Build & Release
 
-# Triggers:
-#   - workflow_dispatch: roda manualmente, gera apenas artefatos (sem release)
-#   - push de tag v*  : faz build + cria GitHub Release (draft) anexando os bundles
+# workflow_dispatch validates and uploads artifacts only. A vX.Y.Z tag builds every
+# native target first, then publishes their artifacts and checksums in one release.
 on:
   workflow_dispatch:
   push:
     tags:
-      - "v*"
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    name: Build (${{ matrix.platform }})
-    permissions:
-      contents: write
+    name: Build ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
-            args: "--target universal-apple-darwin"
-            rust-targets: "aarch64-apple-darwin,x86_64-apple-darwin"
-            artifact-name: macos
-          - platform: windows-latest
-            args: ""
-            rust-targets: ""
-            artifact-name: windows
+          - name: macOS Apple Silicon
+            runner: macos-14
+            target: aarch64-apple-darwin
+            asset: macos-arm64
+            portable: false
+          - name: macOS Intel
+            runner: macos-13
+            target: x86_64-apple-darwin
+            asset: macos-x64
+            portable: false
+          - name: Windows x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: windows-x64
+            portable: true
 
-    runs-on: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - name: Checkout
@@ -42,8 +49,6 @@ jobs:
 
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust-targets }}
 
       - name: Cache Cargo build
         uses: Swatinem/rust-cache@v2
@@ -54,35 +59,80 @@ jobs:
         working-directory: apps/desktop
         run: npm ci
 
-      - name: Build (and create release on tag)
-        uses: tauri-apps/tauri-action@v0
+      - name: Validate frontend
+        run: npm run build --prefix apps/desktop
+
+      - name: Prepare Windows portable runtime
+        if: matrix.portable
+        run: node scripts/prepare-bundle.mjs
+
+      # This is intentionally unsigned. Add platform signing/notarization steps here
+      # before staging assets; the shared release job below does not need to change.
+      - name: Build native Tauri bundle
+        run: npm run tauri --prefix apps/desktop -- build --target ${{ matrix.target }}
+
+      - name: Attach Windows portable runtime
+        if: matrix.portable
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: apps/desktop
-          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-          releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('Downloader Pro {0}', github.ref_name) || '' }}
-          releaseBody: |
-            Build automático do Downloader Pro.
+          TAURI_TARGET: ${{ matrix.target }}
+        run: node scripts/attach-portable.mjs
 
-            Veja `CHANGELOG.md` para detalhes desta versão.
+      - name: Stage macOS release asset and checksum
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          dmg="$(find "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg" -name '*.dmg' -print -quit)"
+          test -n "$dmg"
+          mkdir -p release
+          asset="release/Downloader-Pro-${{ matrix.asset }}.dmg"
+          cp "$dmg" "$asset"
+          shasum -a 256 "$asset" > "$asset.sha256"
 
-            > Aviso: o app usa um bridge Python (yt-dlp). O usuário final precisa ter
-            > Python 3 e `yt-dlp` instalados no PATH para download/preview funcionarem.
-          releaseDraft: true
-          prerelease: false
-          args: ${{ matrix.args }}
+      - name: Stage Windows portable asset and checksum
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $source = "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/portable/Downloader Pro.exe"
+          if (-not (Test-Path $source)) { throw "Windows portable build not found: $source" }
+          New-Item -ItemType Directory -Force release | Out-Null
+          $asset = "release/Downloader-Pro-${{ matrix.asset }}.exe"
+          Copy-Item $source $asset
+          $hash = (Get-FileHash -Algorithm SHA256 $asset).Hash.ToLower()
+          "$hash *$(Split-Path -Leaf $asset)" | Set-Content -NoNewline "$asset.sha256"
 
-      - name: Upload bundles as artifacts
-        if: github.event_name == 'workflow_dispatch'
+      - name: Upload validated release assets
         uses: actions/upload-artifact@v5
         with:
-          name: downloader-pro-${{ matrix.artifact-name }}
-          if-no-files-found: warn
-          path: |
-            apps/desktop/src-tauri/target/release/bundle/**/*.dmg
-            apps/desktop/src-tauri/target/release/bundle/**/*.app
-            apps/desktop/src-tauri/target/release/bundle/**/*.exe
-            apps/desktop/src-tauri/target/release/bundle/**/*.msi
-            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/**/*.dmg
-            apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/**/*.app
+          name: downloader-pro-${{ matrix.asset }}
+          if-no-files-found: error
+          path: release/*
+
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download all platform assets
+        uses: actions/download-artifact@v5
+        with:
+          pattern: downloader-pro-*
+          path: release
+          merge-multiple: true
+
+      - name: Publish release assets and checksums
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            Builds unsigned do Downloader Pro para macOS Apple Silicon, macOS Intel e Windows x64.
+
+            Os arquivos `.sha256` permitem verificar a integridade de cada download.
+            No Windows, o executável portátil inclui Python, yt-dlp, FFmpeg e Node.js.
+
+            **Aviso de instalação:** esta versão não possui assinatura nem notarização. O macOS pode exibir um alerta do Gatekeeper e o Windows pode exibir um alerta do SmartScreen.
+          files: release/*
+          fail_on_unmatched_files: true
