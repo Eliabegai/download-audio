@@ -24,7 +24,7 @@ jobs:
       matrix:
         include:
           - name: macOS Apple Silicon
-            runner: macos-14
+            runner: macos-15
             target: aarch64-apple-darwin
             asset: macos-arm64
             portable: false

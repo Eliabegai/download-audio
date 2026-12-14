@@ -35,7 +35,8 @@ if (-not (Test-Path $PythonExe)) {
     $zip = Join-Path $Cache "python-embed.zip"
     if (-not (Test-Path $zip)) { Get-File $PythonZipUrl $zip }
     Write-Host "Extraindo Python"
-    Expand-Archive -Path $zip -DestinationPath $PythonDir -Force
+    tar -xf $zip -C $PythonDir
+    if ($LASTEXITCODE -ne 0) { throw "Extração do Python falhou ($LASTEXITCODE)" }
 }
 
 $Pth = Get-ChildItem $PythonDir -Filter "python*._pth" | Select-Object -First 1
@@ -66,7 +67,8 @@ if (-not (Test-Path $Ffmpeg) -or -not (Test-Path $Ffprobe)) {
     $extract = Join-Path $Cache "ffmpeg"
     if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
     Write-Host "Extraindo FFmpeg"
-    Expand-Archive -Path $zip -DestinationPath $extract -Force
+    tar -xf $zip -C $extract
+    if ($LASTEXITCODE -ne 0) { throw "Extração do FFmpeg falhou ($LASTEXITCODE)" }
     Copy-Item (Get-ChildItem $extract -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1).FullName $Ffmpeg -Force
     Copy-Item (Get-ChildItem $extract -Recurse -Filter "ffprobe.exe" | Select-Object -First 1).FullName $Ffprobe -Force
 }
@@ -78,7 +80,8 @@ if (-not (Test-Path $Node)) {
     $extract = Join-Path $Cache "node"
     if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
     Write-Host "Extraindo Node.js"
-    Expand-Archive -Path $zip -DestinationPath $extract -Force
+    tar -xf $zip -C $extract
+    if ($LASTEXITCODE -ne 0) { throw "Extração do Node.js falhou ($LASTEXITCODE)" }
     Copy-Item (Get-ChildItem $extract -Recurse -Filter "node.exe" | Select-Object -First 1).FullName $Node -Force
 }
 

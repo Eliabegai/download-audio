@@ -42,7 +42,7 @@ test("release workflow builds native platform artifacts before publishing", asyn
   assert.match(workflow, /workflow_call:\s*\n\s*inputs:\s*\n\s*tag_name:\s*\n\s*required: true\s*\n\s*type: string/);
   assert.match(workflow, /tags:\s*\n\s*- "v\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+"/);
   assert.match(workflow, /uses: actions\/checkout@v5\s*\n\s*with:\s*\n\s*ref: \$\{\{ inputs\.tag_name \|\| github\.ref \}\}/);
-  assert.match(workflow, /runner: macos-14/);
+  assert.match(workflow, /runner: macos-15/);
   assert.match(workflow, /target: aarch64-apple-darwin/);
   assert.match(workflow, /runner: macos-13/);
   assert.match(workflow, /target: x86_64-apple-darwin/);
@@ -64,6 +64,14 @@ test("Windows portable attachment follows an explicit native target", async () =
 
   assert.match(attachScript, /os\.environ\.get\("TAURI_TARGET"\)/);
   assert.match(attachScript, /TARGET_DIR/);
+});
+
+test("Windows portable preparation extracts archives without Expand-Archive", async () => {
+  const prepareScript = await read("scripts/prepare-windows-bundle.ps1");
+
+  assert.doesNotMatch(prepareScript, /Expand-Archive/);
+  assert.match(prepareScript, /tar -xf \$zip -C \$PythonDir/);
+  assert.match(prepareScript, /tar -xf \$zip -C \$extract/);
 });
 
 test("macOS builds have a tracked Tauri resource directory", async () => {
