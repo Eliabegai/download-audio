@@ -15,9 +15,9 @@ Interface usa `React + TypeScript + Tauri v2`.
 
 ## Requisitos
 
-- Node.js 18+ (recomendado 20+)
+- Node.js `^20.19.0 || >=22.12.0`
 - npm
-- Rust (toolchain estável) + Cargo
+- Rust 1.88+ (toolchain estável) + Cargo
 - Python 3.9+
 - FFmpeg no `PATH`
 
@@ -80,9 +80,9 @@ npm run tauri:build
 
 ## Releases pelo GitHub Actions
 
-A publicação é iniciada exclusivamente pelo botão **Run workflow** do workflow **Create Release** na aba **Actions** do GitHub. Execute-o na branch `main` e informe uma versão sem o prefixo `v`, usando versão semântica simples, por exemplo `2.3.0`.
+A publicação é iniciada exclusivamente pelo botão **Run workflow** do workflow **Create Release** na aba **Actions** do GitHub. Execute-o na branch `main` e informe uma versão sem o prefixo `v`, usando versão semântica simples, por exemplo `2.6.0`.
 
-O workflow valida a versão, confirma que a tag `vX.Y.Z` ainda não existe e que o checkout corresponde à ponta atual de `main`. Em seguida, sincroniza a versão em `apps/desktop/package.json`, `apps/desktop/src-tauri/tauri.conf.json` e `apps/desktop/src-tauri/Cargo.toml`, faz o commit em `main` e cria a tag anotada `vX.Y.Z` no mesmo commit. A tag aciona o workflow **Build & Release**, que publica uma única GitHub Release. Pushes comuns para `main` não criam releases.
+O workflow valida a versão, confirma que a tag `vX.Y.Z` ainda não existe e que o checkout corresponde à ponta atual de `main`. Se a tag já existir, a execução é rejeitada antes de publicar qualquer release. Em seguida, sincroniza a versão em `apps/desktop/package.json`, `apps/desktop/src-tauri/tauri.conf.json` e `apps/desktop/src-tauri/Cargo.toml`, faz o commit em `main` e cria a tag anotada `vX.Y.Z` no mesmo commit. O trabalho reutilizável de build nativo e publicação depende dessa etapa e ocorre na mesma execução, produzindo uma única GitHub Release. Pushes comuns para `main` não publicam releases.
 
 A release contém estes downloads, cada um acompanhado por seu arquivo `.sha256`:
 
@@ -93,6 +93,10 @@ A release contém estes downloads, cada um acompanhado por seu arquivo `.sha256`
 Os builds são deliberadamente sem assinatura e sem notarização enquanto não há certificados. O macOS pode exibir um aviso do Gatekeeper e o Windows pode exibir um aviso do SmartScreen. Baixe somente pela GitHub Release oficial e confira o arquivo `.sha256` correspondente antes de abrir o download.
 
 Para verificar um checksum no macOS, execute `shasum -a 256 -c arquivo.sha256`. No Windows, execute `Get-FileHash .\arquivo.exe -Algorithm SHA256` e compare o valor com o conteúdo de `arquivo.exe.sha256`.
+
+### Manutenção de segurança
+
+A dependência `glib 0.18.5` permanece fixada na revisão Git `3f8427a8b698b6a599e710fed6e36895b2bbcbef`, que retroporta o reparo de `gtk-rs/gtk-rs-core#1343` em `g_variant_get_child(&mut p, …)` para as vulnerabilidades `GHSA-wrw7-89jp-8q8g` e `RUSTSEC-2024-0429`. Mantenha esse patch até que a cadeia GTK Linux do Tauri suporte `glib 0.20+`; nesse ponto, revise e remova o patch.
 
 ---
 
@@ -108,7 +112,7 @@ Para verificar um checksum no macOS, execute `shasum -a 256 -c arquivo.sha256`. 
 
   Depois da instalação, feche e reabra o terminal.
 
-- Node.js 22+ ou Deno (o `yt-dlp` precisa de um runtime JS para baixar do YouTube).
+- Node.js `^20.19.0 || >=22.12.0` ou Deno (o `yt-dlp` precisa de um runtime JS para baixar do YouTube).
 - FFmpeg (`winget install "FFmpeg (Essentials Build)"`).
 
 ### Criar o ambiente Python

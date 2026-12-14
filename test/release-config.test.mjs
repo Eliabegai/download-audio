@@ -72,19 +72,32 @@ test("macOS builds have a tracked Tauri resource directory", async () => {
   assert.match(resource, /portátil/i);
 });
 
-test("documentation explains versioned releases and unsigned-install warnings", async () => {
+test("documentation explains the remediated toolchain and release flow", async () => {
   const readme = await read("README.md");
 
+  assert.match(readme, /Node\.js `\^20\.19\.0 \|\| >=22\.12\.0`/);
+  assert.match(readme, /Rust 1\.88\+/);
   assert.match(readme, /Run workflow/);
   assert.match(readme, /Create Release/);
   assert.match(readme, /versão sem o prefixo `v`/);
+  assert.match(readme, /mesma execução/);
+  assert.match(readme, /Pushes comuns para `main` não publicam releases/);
   assert.match(readme, /Downloader-Pro-macos-arm64\.dmg/);
   assert.match(readme, /Downloader-Pro-macos-x64\.dmg/);
   assert.match(readme, /Downloader-Pro-windows-x64\.exe/);
-  assert.match(readme, /sha256/i);
+  assert.match(readme, /\.sha256/);
+  assert.match(readme, /shasum -a 256 -c/);
+  assert.match(readme, /Get-FileHash/);
   assert.match(readme, /Gatekeeper/);
   assert.match(readme, /SmartScreen/);
   assert.match(readme, /sem assinatura/i);
+  assert.match(readme, /glib 0\.18\.5/);
+  assert.match(readme, /3f8427a8b698b6a599e710fed6e36895b2bbcbef/);
+  assert.match(readme, /gtk-rs\/gtk-rs-core#1343/);
+  assert.match(readme, /g_variant_get_child\(&mut p, …\)/);
+  assert.match(readme, /GHSA-wrw7-89jp-8q8g/);
+  assert.match(readme, /RUSTSEC-2024-0429/);
+  assert.match(readme, /glib 0\.20\+/);
 });
 
 import { mkdtemp, mkdir, readFile as readFileFromPath, writeFile } from "node:fs/promises";
