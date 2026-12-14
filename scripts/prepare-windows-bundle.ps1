@@ -66,7 +66,9 @@ if (-not (Test-Path $Ffmpeg) -or -not (Test-Path $Ffprobe)) {
     if (-not (Test-Path $zip)) { Get-File $FfmpegZipUrl $zip }
     $extract = Join-Path $Cache "ffmpeg"
     if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
+    New-Item -ItemType Directory -Force -Path $extract | Out-Null
     Write-Host "Extraindo FFmpeg"
+    # Expand-Archive failed on the hosted Windows runner; use its bundled tar instead.
     tar -xf $zip -C $extract
     if ($LASTEXITCODE -ne 0) { throw "Extração do FFmpeg falhou ($LASTEXITCODE)" }
     Copy-Item (Get-ChildItem $extract -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1).FullName $Ffmpeg -Force
@@ -79,6 +81,7 @@ if (-not (Test-Path $Node)) {
     if (-not (Test-Path $zip)) { Get-File $NodeZipUrl $zip }
     $extract = Join-Path $Cache "node"
     if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
+    New-Item -ItemType Directory -Force -Path $extract | Out-Null
     Write-Host "Extraindo Node.js"
     tar -xf $zip -C $extract
     if ($LASTEXITCODE -ne 0) { throw "Extração do Node.js falhou ($LASTEXITCODE)" }

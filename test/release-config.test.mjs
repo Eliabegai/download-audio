@@ -21,7 +21,12 @@ test("release profile favors a small distributable binary", async () => {
 
 test("committed lockfiles meet JavaScript and Rust dependency floors", async () => {
   const packageLock = JSON.parse(await read("apps/desktop/package-lock.json"));
+  const cargoToml = await read("apps/desktop/src-tauri/Cargo.toml");
   const cargoLock = await read("apps/desktop/src-tauri/Cargo.lock");
+  const cargoVersion = cargoToml.match(/^version = "([^"]+)"$/m)?.[1];
+
+  assert.ok(cargoVersion, "Cargo.toml must declare a package version");
+  assert.match(cargoLock, new RegExp(`name = "downloader_pro_desktop"\\nversion = "${cargoVersion}"`));
 
   assert.ok(
     packageLock.packages["node_modules/vite"].version >= "8.1.6",
@@ -44,7 +49,7 @@ test("release workflow builds native platform artifacts before publishing", asyn
   assert.match(workflow, /uses: actions\/checkout@v5\s*\n\s*with:\s*\n\s*ref: \$\{\{ inputs\.tag_name \|\| github\.ref \}\}/);
   assert.match(workflow, /runner: macos-15/);
   assert.match(workflow, /target: aarch64-apple-darwin/);
-  assert.match(workflow, /runner: macos-13/);
+  assert.match(workflow, /runner: macos-15-intel/);
   assert.match(workflow, /target: x86_64-apple-darwin/);
   assert.match(workflow, /runner: windows-latest/);
   assert.match(workflow, /target: x86_64-pc-windows-msvc/);
@@ -66,12 +71,19 @@ test("Windows portable attachment follows an explicit native target", async () =
   assert.match(attachScript, /TARGET_DIR/);
 });
 
-test("Windows portable preparation extracts archives without Expand-Archive", async () => {
+test("Windows portable preparation creates every tar extraction directory", async () => {
   const prepareScript = await read("scripts/prepare-windows-bundle.ps1");
 
-  assert.doesNotMatch(prepareScript, /Expand-Archive/);
+  assert.doesNotMatch(prepareScript, /Expand-Archive\s+-Path/);
   assert.match(prepareScript, /tar -xf \$zip -C \$PythonDir/);
-  assert.match(prepareScript, /tar -xf \$zip -C \$extract/);
+  assert.match(
+    prepareScript,
+    /\$extract = Join-Path \$Cache "ffmpeg"[\s\S]*?Remove-Item -Recurse -Force \$extract[\s\S]*?New-Item -ItemType Directory -Force -Path \$extract[\s\S]*?tar -xf \$zip -C \$extract/,
+  );
+  assert.match(
+    prepareScript,
+    /\$extract = Join-Path \$Cache "node"[\s\S]*?Remove-Item -Recurse -Force \$extract[\s\S]*?New-Item -ItemType Directory -Force -Path \$extract[\s\S]*?tar -xf \$zip -C \$extract/,
+  );
 });
 
 test("macOS builds have a tracked Tauri resource directory", async () => {
@@ -164,6 +176,7 @@ test("release creator is manually dispatched and creates an annotated version ta
   assert.match(workflow, /git check-ref-format --normalize "refs\/tags\/v\$\{VERSION\}"/);
   assert.match(workflow, /git cat-file -e "refs\/tags\/v\$\{VERSION\}"/);
   assert.match(workflow, /node scripts\/sync-version\.mjs "\$VERSION"/);
+  assert.match(workflow, /git add apps\/desktop\/package\.json apps\/desktop\/src-tauri\/tauri\.conf\.json apps\/desktop\/src-tauri\/Cargo\.toml apps\/desktop\/src-tauri\/Cargo\.lock/);
   assert.match(workflow, /git push origin HEAD:main/);
   assert.match(workflow, /git tag -a "v\$\{VERSION\}"/);
   assert.match(workflow, /git push origin "v\$\{VERSION\}"/);
