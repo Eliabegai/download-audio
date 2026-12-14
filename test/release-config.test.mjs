@@ -71,6 +71,18 @@ test("Windows portable attachment follows an explicit native target", async () =
   assert.match(attachScript, /TARGET_DIR/);
 });
 
+test("Windows portable preparation pins and verifies downloaded runtime inputs", async () => {
+  const prepareScript = await read("scripts/prepare-windows-bundle.ps1");
+
+  assert.match(prepareScript, /python-3\.12\.10-embed-amd64\.zip/);
+  assert.match(prepareScript, /4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3/);
+  assert.match(prepareScript, /releases\/assets\/879905419/);
+  assert.match(prepareScript, /d3dc4b2d14b7a84837a22316edf456ff47deb1e35338fe102df6a9af81b9a49d/);
+  assert.match(prepareScript, /node-v22\.14\.0-win-x64\.zip/);
+  assert.match(prepareScript, /55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217/);
+  assert.match(prepareScript, /Get-FileHash -Algorithm SHA256/);
+});
+
 test("Windows portable preparation creates every tar extraction directory", async () => {
   const prepareScript = await read("scripts/prepare-windows-bundle.ps1");
 
@@ -84,6 +96,13 @@ test("Windows portable preparation creates every tar extraction directory", asyn
     prepareScript,
     /\$extract = Join-Path \$Cache "node"[\s\S]*?Remove-Item -Recurse -Force \$extract[\s\S]*?New-Item -ItemType Directory -Force -Path \$extract[\s\S]*?tar -xf \$zip -C \$extract/,
   );
+});
+
+test("Windows portable preparation invokes PowerShell with spawnSync", async () => {
+  const prepareBundle = await read("scripts/prepare-bundle.mjs");
+
+  assert.match(prepareBundle, /import \{ spawnSync \} from "node:child_process"/);
+  assert.doesNotMatch(prepareBundle, /import \{ spawnSync \} from "node:child_process";[\s\S]*import \{ spawnSync \}/);
 });
 
 test("macOS builds have a tracked Tauri resource directory", async () => {
@@ -102,6 +121,12 @@ test("documentation explains the remediated toolchain and release flow", async (
   assert.match(readme, /versão sem o prefixo `v`/);
   assert.match(readme, /mesma execução/);
   assert.match(readme, /Pushes comuns para `main` não publicam releases/);
+  assert.match(readme, /validação completa do runtime portátil do Windows/i);
+  assert.match(readme, /nenhuma tag é criada/i);
+  assert.match(readme, /todas as três plataformas/i);
+  assert.match(readme, /FFmpeg BtbN Auto-Build `2026-12-14 12:45`, asset `879905419`/);
+  assert.match(readme, /SHA-256/i);
+  assert.match(readme, /atualizar deliberadamente/i);
   assert.match(readme, /Downloader-Pro-macos-arm64\.dmg/);
   assert.match(readme, /Downloader-Pro-macos-x64\.dmg/);
   assert.match(readme, /Downloader-Pro-windows-x64\.exe/);
@@ -165,6 +190,16 @@ test("version synchronization updates every desktop manifest", async (t) => {
   );
   assert.notEqual(prefixedVersion.status, 0);
   assert.match(prefixedVersion.stderr, /plain semantic versioning/);
+});
+
+test("release creator validates the full Windows runtime before tagging", async () => {
+  const workflow = await read(".github/workflows/create-release.yml");
+
+  assert.match(workflow, /validate-windows-runtime:[\s\S]*?runs-on: windows-latest/);
+  assert.match(workflow, /validate-windows-runtime:[\s\S]*?actions\/setup-node@v5/);
+  assert.match(workflow, /validate-windows-runtime:[\s\S]*?node scripts\/prepare-bundle\.mjs/);
+  assert.match(workflow, /validate-windows-runtime:[\s\S]*?resources\/python\/python\.exe/);
+  assert.match(workflow, /create-release:\s*\n\s*needs: validate-windows-runtime/);
 });
 
 test("release creator is manually dispatched and creates an annotated version tag", async () => {

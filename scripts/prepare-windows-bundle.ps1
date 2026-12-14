@@ -11,13 +11,24 @@ $BinDir = Join-Path $Resources "bin"
 $Cache = Join-Path $env:TEMP "downloader-pro-bundle"
 
 $PythonZipUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
+$PythonZipHash = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
 $GetPipUrl = "https://bootstrap.pypa.io/get-pip.py"
-$FfmpegZipUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+$GetPipHash = "5e94c07a6edd97b0253953e677990add4f01a9ae5a56ee3ff00fbfa17156985f"
+$FfmpegZipUrl = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/assets/879905419"
+$FfmpegZipHash = "d3dc4b2d14b7a84837a22316edf456ff47deb1e35338fe102df6a9af81b9a49d"
 $NodeZipUrl = "https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip"
+$NodeZipHash = "55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217"
 
-function Get-File($Url, $Destination) {
-    Write-Host "Baixando $Url"
-    Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing
+function Get-File($Url, $Destination, $ExpectedHash) {
+    if (-not (Test-Path $Destination)) {
+        Write-Host "Baixando $Url"
+        Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing -Headers @{ Accept = "application/octet-stream"; "User-Agent" = "Downloader-Pro" }
+    }
+
+    $actualHash = (Get-FileHash -Algorithm SHA256 $Destination).Hash.ToLowerInvariant()
+    if ($actualHash -ne $ExpectedHash) {
+        throw "Checksum SHA-256 inválido para $Destination: esperado $ExpectedHash, recebido $actualHash"
+    }
 }
 
 New-Item -ItemType Directory -Force -Path $SrcOut, $PythonDir, $BinDir, $Cache | Out-Null
@@ -33,8 +44,9 @@ $ReqHash = [System.BitConverter]::ToString($sha.ComputeHash([System.IO.File]::Re
 
 if (-not (Test-Path $PythonExe)) {
     $zip = Join-Path $Cache "python-embed.zip"
-    if (-not (Test-Path $zip)) { Get-File $PythonZipUrl $zip }
+    Get-File $PythonZipUrl $zip $PythonZipHash
     Write-Host "Extraindo Python"
+    # O Expand-Archive falha nos ZIPs do runtime no runner Windows hospedado; use o tar incluído.
     tar -xf $zip -C $PythonDir
     if ($LASTEXITCODE -ne 0) { throw "Extração do Python falhou ($LASTEXITCODE)" }
 }
@@ -50,7 +62,7 @@ Set-Content -Path $Pth.FullName -Value $pthLines -Encoding ascii
 $NeedsPip = -not (Test-Path $Stamp) -or ((Get-Content $Stamp -Raw).Trim() -ne $ReqHash)
 if ($NeedsPip) {
     $getPip = Join-Path $Cache "get-pip.py"
-    if (-not (Test-Path $getPip)) { Get-File $GetPipUrl $getPip }
+    Get-File $GetPipUrl $getPip $GetPipHash
     Write-Host "Instalando pip e dependências"
     & $PythonExe $getPip
     if ($LASTEXITCODE -ne 0) { throw "get-pip falhou ($LASTEXITCODE)" }
@@ -63,7 +75,7 @@ $Ffmpeg = Join-Path $BinDir "ffmpeg.exe"
 $Ffprobe = Join-Path $BinDir "ffprobe.exe"
 if (-not (Test-Path $Ffmpeg) -or -not (Test-Path $Ffprobe)) {
     $zip = Join-Path $Cache "ffmpeg.zip"
-    if (-not (Test-Path $zip)) { Get-File $FfmpegZipUrl $zip }
+    Get-File $FfmpegZipUrl $zip $FfmpegZipHash
     $extract = Join-Path $Cache "ffmpeg"
     if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
     New-Item -ItemType Directory -Force -Path $extract | Out-Null
@@ -78,7 +90,7 @@ if (-not (Test-Path $Ffmpeg) -or -not (Test-Path $Ffprobe)) {
 $Node = Join-Path $BinDir "node.exe"
 if (-not (Test-Path $Node)) {
     $zip = Join-Path $Cache "node.zip"
-    if (-not (Test-Path $zip)) { Get-File $NodeZipUrl $zip }
+    Get-File $NodeZipUrl $zip $NodeZipHash
     $extract = Join-Path $Cache "node"
     if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
     New-Item -ItemType Directory -Force -Path $extract | Out-Null

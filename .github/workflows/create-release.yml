@@ -16,7 +16,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-windows-runtime:
+    name: Validate Windows portable runtime
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Assemble Windows portable runtime
+        run: node scripts/prepare-bundle.mjs
+
+      - name: Verify assembled runtime files
+        shell: pwsh
+        run: |
+          $required = @(
+            "apps/desktop/src-tauri/resources/python/python.exe",
+            "apps/desktop/src-tauri/resources/bin/ffmpeg.exe",
+            "apps/desktop/src-tauri/resources/bin/ffprobe.exe",
+            "apps/desktop/src-tauri/resources/bin/node.exe"
+          )
+          $missing = $required | Where-Object { -not (Test-Path $_) }
+          if ($missing) { throw "Windows portable runtime files missing: $($missing -join ', ')" }
+
   create-release:
+    needs: validate-windows-runtime
     name: Create release version and tag
     runs-on: ubuntu-latest
     steps:

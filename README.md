@@ -82,7 +82,9 @@ npm run tauri:build
 
 A publicação é iniciada exclusivamente pelo botão **Run workflow** do workflow **Create Release** na aba **Actions** do GitHub. Execute-o na branch `main` e informe uma versão sem o prefixo `v`, usando versão semântica simples, por exemplo `2.6.0`.
 
-O workflow valida a versão, confirma que a tag `vX.Y.Z` ainda não existe e que o checkout corresponde à ponta atual de `main`. Se a tag já existir, a execução é rejeitada antes de publicar qualquer release. Em seguida, sincroniza a versão em `apps/desktop/package.json`, `apps/desktop/src-tauri/tauri.conf.json` e `apps/desktop/src-tauri/Cargo.toml`, faz o commit em `main` e cria a tag anotada `vX.Y.Z` no mesmo commit. O trabalho reutilizável de build nativo e publicação depende dessa etapa e ocorre na mesma execução, produzindo uma única GitHub Release. Pushes comuns para `main` não publicam releases.
+O workflow valida a versão, confirma que a tag `vX.Y.Z` ainda não existe e que o checkout corresponde à ponta atual de `main`. Antes de criar qualquer tag, ele executa a validação completa do runtime portátil do Windows: baixa, confere os checksums e monta Python, `yt-dlp`, FFmpeg e Node.js, confirmando os executáveis finais. Se essa validação falhar, nenhuma tag é criada. Em seguida, sincroniza a versão em `apps/desktop/package.json`, `apps/desktop/src-tauri/tauri.conf.json` e `apps/desktop/src-tauri/Cargo.toml`, faz o commit em `main` e cria a tag anotada `vX.Y.Z` no mesmo commit. O trabalho reutilizável de build nativo e publicação depende dessa etapa e ocorre na mesma execução, produzindo uma única GitHub Release. Pushes comuns para `main` não publicam releases.
+
+A publicação mantém um gate estrito: todas as três plataformas devem concluir e enviar seus artefatos antes de criar a GitHub Release. Se qualquer build falhar após a tag, não publique uma release parcial, não mova nem recrie a tag. Corrija o problema em `main`, valide a correção e publique uma nova versão de patch.
 
 A release contém estes downloads, cada um acompanhado por seu arquivo `.sha256`:
 
@@ -93,6 +95,12 @@ A release contém estes downloads, cada um acompanhado por seu arquivo `.sha256`
 Os builds são deliberadamente sem assinatura e sem notarização enquanto não há certificados. O macOS pode exibir um aviso do Gatekeeper e o Windows pode exibir um aviso do SmartScreen. Baixe somente pela GitHub Release oficial e confira o arquivo `.sha256` correspondente antes de abrir o download.
 
 Para verificar um checksum no macOS, execute `shasum -a 256 -c arquivo.sha256`. No Windows, execute `Get-FileHash .\arquivo.exe -Algorithm SHA256` e compare o valor com o conteúdo de `arquivo.exe.sha256`.
+
+### Manutenção do runtime portátil
+
+O runtime Windows usa entradas imutáveis e verifica SHA-256 antes de cada extração: Python `3.12.10` (`4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3`), FFmpeg BtbN Auto-Build `2026-12-14 12:45`, asset `879905419` (`d3dc4b2d14b7a84837a22316edf456ff47deb1e35338fe102df6a9af81b9a49d`) e Node.js `22.14.0` (`55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217`). O bootstrap `get-pip.py` também é verificado por SHA-256.
+
+Para atualizar deliberadamente qualquer entrada, escolha uma versão upstream exata, obtenha e confira seu SHA-256, atualize URL/identificador e hash em `scripts/prepare-windows-bundle.ps1`, atualize estes registros e execute a validação completa do runtime Windows em revisão. Não substitua por URLs `latest` ou hashes não revisados.
 
 ### Manutenção de segurança
 
