@@ -1,17 +1,19 @@
 name: Build & Release
 
-# workflow_dispatch validates and uploads artifacts only. A vX.Y.Z tag builds every
-# native target first, then publishes their artifacts and checksums in one release.
 on:
   workflow_call:
     inputs:
-      tag_name:
+      source_ref:
         required: true
         type: string
-  workflow_dispatch:
-  push:
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
+      tag_name:
+        required: false
+        type: string
+        default: ""
+      publish:
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,10 +44,11 @@ jobs:
     runs-on: ${{ matrix.runner }}
 
     steps:
-      - name: Checkout
+      - name: Checkout immutable source
         uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.tag_name || github.ref }}
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
 
       - name: Setup Node 22
         uses: actions/setup-node@v5
@@ -73,8 +76,6 @@ jobs:
         if: matrix.portable
         run: node scripts/prepare-bundle.mjs
 
-      # This is intentionally unsigned. Add platform signing/notarization steps here
-      # before staging assets; the shared release job below does not need to change.
       - name: Build native Tauri bundle
         run: npm run tauri --prefix apps/desktop -- build --target ${{ matrix.target }}
 
@@ -85,7 +86,7 @@ jobs:
         run: node scripts/attach-portable.mjs
 
       - name: Stage macOS release asset and checksum
-        if: runner.os == 'macOS'
+        if: inputs.publish && runner.os == 'macOS'
         shell: bash
         run: |
           dmg="$(find "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg" -name '*.dmg' -print -quit)"
@@ -96,7 +97,7 @@ jobs:
           shasum -a 256 "$asset" > "$asset.sha256"
 
       - name: Stage Windows portable asset and checksum
-        if: runner.os == 'Windows'
+        if: inputs.publish && runner.os == 'Windows'
         shell: pwsh
         run: |
           $source = "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/portable/Downloader Pro.exe"
@@ -108,6 +109,7 @@ jobs:
           "$hash *$(Split-Path -Leaf $asset)" | Set-Content -NoNewline "$asset.sha256"
 
       - name: Upload validated release assets
+        if: inputs.publish
         uses: actions/upload-artifact@v5
         with:
           name: downloader-pro-${{ matrix.asset }}
@@ -116,9 +118,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: >-
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-      (github.event_name == 'workflow_call' && startsWith(inputs.tag_name, 'v'))
+    if: inputs.publish
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -135,7 +135,7 @@ jobs:
       - name: Publish release assets and checksums
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag_name || github.ref_name }}
+          tag_name: ${{ inputs.tag_name }}
           generate_release_notes: true
           body: |
             Builds unsigned do Downloader Pro para macOS Apple Silicon, macOS Intel e Windows x64.

@@ -40,13 +40,13 @@ test("committed lockfiles meet JavaScript and Rust dependency floors", async () 
   assert.match(cargoLock, /name = "cookie"\nversion = "(?:0\.18\.(?:[3-9]\d*)|0\.(?:1[9]|[2-9]\d)\.\d+|[1-9]\d+\.\d+\.\d+)"/);
 });
 
-test("release workflow builds native platform artifacts before publishing", async () => {
+test("release workflow builds native platform artifacts before controlled publishing", async () => {
   const workflow = await read(".github/workflows/release.yml");
 
-  assert.match(workflow, /workflow_dispatch:/);
-  assert.match(workflow, /workflow_call:\s*\n\s*inputs:\s*\n\s*tag_name:\s*\n\s*required: true\s*\n\s*type: string/);
-  assert.match(workflow, /tags:\s*\n\s*- "v\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+"/);
-  assert.match(workflow, /uses: actions\/checkout@v5\s*\n\s*with:\s*\n\s*ref: \$\{\{ inputs\.tag_name \|\| github\.ref \}\}/);
+  assert.match(workflow, /workflow_call:\s*\n\s*inputs:\s*\n\s*source_ref:\s*\n\s*required: true/);
+  assert.doesNotMatch(workflow, /workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /push:\s*\n\s*tags:/);
+  assert.match(workflow, /ref: \$\{\{ inputs\.source_ref \}\}/);
   assert.match(workflow, /runner: macos-15/);
   assert.match(workflow, /target: aarch64-apple-darwin/);
   assert.match(workflow, /runner: macos-15-intel/);
@@ -55,13 +55,11 @@ test("release workflow builds native platform artifacts before publishing", asyn
   assert.match(workflow, /target: x86_64-pc-windows-msvc/);
   assert.match(workflow, /node scripts\/prepare-bundle\.mjs/);
   assert.match(workflow, /node scripts\/attach-portable\.mjs/);
-  assert.match(workflow, /shasum -a 256/);
-  assert.match(workflow, /Get-FileHash/);
+  assert.match(workflow, /if: inputs\.publish/);
   assert.match(workflow, /needs: build/);
-  assert.match(workflow, /github\.event_name == 'push'[\s\S]*github\.event_name == 'workflow_call'/);
   assert.match(workflow, /actions\/download-artifact@v5/);
   assert.match(workflow, /softprops\/action-gh-release@v2/);
-  assert.match(workflow, /tag_name: \$\{\{ inputs\.tag_name \|\| github\.ref_name \}\}/);
+  assert.match(workflow, /tag_name: \$\{\{ inputs\.tag_name \}\}/);
 });
 
 test("Windows portable attachment follows an explicit native target", async () => {
@@ -73,7 +71,12 @@ test("Windows portable attachment follows an explicit native target", async () =
 
 test("Windows portable preparation pins and verifies downloaded runtime inputs", async () => {
   const prepareScript = await read("scripts/prepare-windows-bundle.ps1");
+  const requirementsLock = await read("requirements.windows.lock");
 
+  assert.match(requirementsLock, /--hash=sha256:/);
+  assert.match(prepareScript, /--require-hashes -r \$RequirementsLock/);
+  assert.match(prepareScript, /pip-24\.3\.1-py3-none-any\.whl/);
+  assert.doesNotMatch(prepareScript, /bootstrap\.pypa\.io/);
   assert.match(prepareScript, /python-3\.12\.10-embed-amd64\.zip/);
   assert.match(prepareScript, /4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3/);
   assert.match(prepareScript, /releases\/assets\/879905419/);
@@ -119,12 +122,14 @@ test("documentation explains the remediated toolchain and release flow", async (
   assert.match(readme, /Run workflow/);
   assert.match(readme, /Create Release/);
   assert.match(readme, /versão sem o prefixo `v`/);
-  assert.match(readme, /mesma execução/);
-  assert.match(readme, /Pushes comuns para `main` não publicam releases/);
+  assert.match(readme, /SHA imutável de `main`/);
+  assert.match(readme, /Somente \*\*Create Release\*\* chama a publicação/);
   assert.match(readme, /validação completa do runtime portátil do Windows/i);
   assert.match(readme, /nenhuma tag é criada/i);
   assert.match(readme, /todas as três plataformas/i);
   assert.match(readme, /FFmpeg BtbN Auto-Build `2026-12-14 12:45`, asset `879905419`/);
+  assert.match(readme, /3790624780082365f47549d032f3770eeb2b1e8bd1f7b2e02dace1afa361b4ed/);
+  assert.match(readme, /requirements\.windows\.lock/);
   assert.match(readme, /SHA-256/i);
   assert.match(readme, /atualizar deliberadamente/i);
   assert.match(readme, /Downloader-Pro-macos-arm64\.dmg/);
@@ -159,6 +164,7 @@ test("version synchronization updates every desktop manifest", async (t) => {
     writeFile(join(desktop, "package.json"), '{"version":"0.1.0"}\n'),
     writeFile(join(tauri, "tauri.conf.json"), '{"version":"0.1.0"}\n'),
     writeFile(join(tauri, "Cargo.toml"), '[package]\nversion = "0.1.0"\n'),
+    writeFile(join(tauri, "Cargo.lock"), '[[package]]\nname = "downloader_pro_desktop"\nversion = "0.1.0"\n'),
   ]);
   t.after(async () => {
     await (await import("node:fs/promises")).rm(fixture, { recursive: true, force: true });
@@ -182,6 +188,10 @@ test("version synchronization updates every desktop manifest", async (t) => {
     await readFileFromPath(join(tauri, "Cargo.toml"), "utf8"),
     '[package]\nversion = "2.3.0"\n',
   );
+  assert.equal(
+    await readFileFromPath(join(tauri, "Cargo.lock"), "utf8"),
+    '[[package]]\nname = "downloader_pro_desktop"\nversion = "2.3.0"\n',
+  );
 
   const prefixedVersion = spawnSync(
     process.execPath,
@@ -192,14 +202,24 @@ test("version synchronization updates every desktop manifest", async (t) => {
   assert.match(prefixedVersion.stderr, /plain semantic versioning/);
 });
 
+test("release guardrails run on every push and pull request", async () => {
+  const workflow = await read(".github/workflows/ci.yml");
+
+  assert.match(workflow, /pull_request:/);
+  assert.match(workflow, /push:/);
+  assert.match(workflow, /npm run test:release-config/);
+});
+
 test("release creator validates the full Windows runtime before tagging", async () => {
   const workflow = await read(".github/workflows/create-release.yml");
 
-  assert.match(workflow, /validate-windows-runtime:[\s\S]*?runs-on: windows-latest/);
-  assert.match(workflow, /validate-windows-runtime:[\s\S]*?actions\/setup-node@v5/);
+  assert.match(workflow, /validate-release-request:[\s\S]*?source_sha:/);
+  assert.match(workflow, /validate-windows-runtime:[\s\S]*?needs: validate-release-request/);
+  assert.match(workflow, /validate-windows-runtime:[\s\S]*?persist-credentials: false/);
+  assert.match(workflow, /validate-windows-runtime:[\s\S]*?npm run test:release-config/);
   assert.match(workflow, /validate-windows-runtime:[\s\S]*?node scripts\/prepare-bundle\.mjs/);
-  assert.match(workflow, /validate-windows-runtime:[\s\S]*?resources\/python\/python\.exe/);
-  assert.match(workflow, /create-release:\s*\n\s*needs: validate-windows-runtime/);
+  assert.match(workflow, /preflight-native-builds:[\s\S]*?publish: false/);
+  assert.match(workflow, /create-release:[\s\S]*?needs: \[validate-release-request, validate-windows-runtime, preflight-native-builds\]/);
 });
 
 test("release creator is manually dispatched and creates an annotated version tag", async () => {

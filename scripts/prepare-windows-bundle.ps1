@@ -12,23 +12,26 @@ $Cache = Join-Path $env:TEMP "downloader-pro-bundle"
 
 $PythonZipUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
 $PythonZipHash = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
-$GetPipUrl = "https://bootstrap.pypa.io/get-pip.py"
-$GetPipHash = "5e94c07a6edd97b0253953e677990add4f01a9ae5a56ee3ff00fbfa17156985f"
+$PipWheelUrl = "https://files.pythonhosted.org/packages/ef/7d/500c9ad20238fcfcb4cb9243eede163594d7020ce87bd9610c9e02771876/pip-24.3.1-py3-none-any.whl"
+$PipWheelHash = "3790624780082365f47549d032f3770eeb2b1e8bd1f7b2e02dace1afa361b4ed"
 $FfmpegZipUrl = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/assets/879905419"
 $FfmpegZipHash = "d3dc4b2d14b7a84837a22316edf456ff47deb1e35338fe102df6a9af81b9a49d"
 $NodeZipUrl = "https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip"
 $NodeZipHash = "55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217"
 
 function Get-File($Url, $Destination, $ExpectedHash) {
-    if (-not (Test-Path $Destination)) {
-        Write-Host "Baixando $Url"
-        Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing -Headers @{ Accept = "application/octet-stream"; "User-Agent" = "Downloader-Pro" }
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        if (-not (Test-Path $Destination)) {
+            Write-Host "Baixando $Url"
+            Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing -Headers @{ Accept = "application/octet-stream"; "User-Agent" = "Downloader-Pro" }
+        }
+
+        $actualHash = (Get-FileHash -Algorithm SHA256 $Destination).Hash.ToLowerInvariant()
+        if ($actualHash -eq $ExpectedHash) { return }
+        Remove-Item -Force $Destination
     }
 
-    $actualHash = (Get-FileHash -Algorithm SHA256 $Destination).Hash.ToLowerInvariant()
-    if ($actualHash -ne $ExpectedHash) {
-        throw "Checksum SHA-256 inválido para $Destination: esperado $ExpectedHash, recebido $actualHash"
-    }
+    throw "Checksum SHA-256 inválido para $Destination"
 }
 
 New-Item -ItemType Directory -Force -Path $SrcOut, $PythonDir, $BinDir, $Cache | Out-Null
@@ -38,12 +41,12 @@ Get-ChildItem (Join-Path $RepoRoot "src") -Filter "*.py" | Copy-Item -Destinatio
 
 $PythonExe = Join-Path $PythonDir "python.exe"
 $Stamp = Join-Path $PythonDir ".bundle-stamp"
-$Requirements = Join-Path $RepoRoot "requirements.txt"
+$RequirementsLock = Join-Path $RepoRoot "requirements.windows.lock"
 $sha = [System.Security.Cryptography.SHA256]::Create()
-$ReqHash = [System.BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($Requirements))).Replace("-", "")
+$ReqHash = [System.BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($RequirementsLock))).Replace("-", "")
 
 if (-not (Test-Path $PythonExe)) {
-    $zip = Join-Path $Cache "python-embed.zip"
+    $zip = Join-Path $Cache "python-embed-$PythonZipHash.zip"
     Get-File $PythonZipUrl $zip $PythonZipHash
     Write-Host "Extraindo Python"
     # O Expand-Archive falha nos ZIPs do runtime no runner Windows hospedado; use o tar incluído.
@@ -61,12 +64,13 @@ Set-Content -Path $Pth.FullName -Value $pthLines -Encoding ascii
 
 $NeedsPip = -not (Test-Path $Stamp) -or ((Get-Content $Stamp -Raw).Trim() -ne $ReqHash)
 if ($NeedsPip) {
-    $getPip = Join-Path $Cache "get-pip.py"
-    Get-File $GetPipUrl $getPip $GetPipHash
+    $pipWheel = Join-Path $Cache "pip-24.3.1-$PipWheelHash.whl"
+    Get-File $PipWheelUrl $pipWheel $PipWheelHash
     Write-Host "Instalando pip e dependências"
-    & $PythonExe $getPip
-    if ($LASTEXITCODE -ne 0) { throw "get-pip falhou ($LASTEXITCODE)" }
-    & $PythonExe -m pip install --upgrade -r $Requirements
+    $env:PIP_BOOTSTRAP_WHEEL = $pipWheel
+    & $PythonExe -c "import os, runpy, sys; sys.path.insert(0, os.environ['PIP_BOOTSTRAP_WHEEL']); runpy.run_module('pip', run_name='__main__')" install --no-index $pipWheel
+    if ($LASTEXITCODE -ne 0) { throw "pip bootstrap falhou ($LASTEXITCODE)" }
+    & $PythonExe -m pip install --require-hashes -r $RequirementsLock
     if ($LASTEXITCODE -ne 0) { throw "pip install falhou ($LASTEXITCODE)" }
     Set-Content -Path $Stamp -Value $ReqHash -Encoding ascii
 }
@@ -74,7 +78,7 @@ if ($NeedsPip) {
 $Ffmpeg = Join-Path $BinDir "ffmpeg.exe"
 $Ffprobe = Join-Path $BinDir "ffprobe.exe"
 if (-not (Test-Path $Ffmpeg) -or -not (Test-Path $Ffprobe)) {
-    $zip = Join-Path $Cache "ffmpeg.zip"
+    $zip = Join-Path $Cache "ffmpeg-$FfmpegZipHash.zip"
     Get-File $FfmpegZipUrl $zip $FfmpegZipHash
     $extract = Join-Path $Cache "ffmpeg"
     if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
@@ -89,7 +93,7 @@ if (-not (Test-Path $Ffmpeg) -or -not (Test-Path $Ffprobe)) {
 
 $Node = Join-Path $BinDir "node.exe"
 if (-not (Test-Path $Node)) {
-    $zip = Join-Path $Cache "node.zip"
+    $zip = Join-Path $Cache "node-$NodeZipHash.zip"
     Get-File $NodeZipUrl $zip $NodeZipHash
     $extract = Join-Path $Cache "node"
     if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }

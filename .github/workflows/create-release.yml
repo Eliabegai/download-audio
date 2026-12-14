@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Plain semantic version, for example 2.3.0
+        description: Plain semantic version, for example 2.6.1
         required: true
         type: string
 
@@ -16,21 +16,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  validate-windows-runtime:
-    name: Validate Windows portable runtime
-    runs-on: windows-latest
+  validate-release-request:
+    name: Validate release request
+    runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      source_sha: ${{ steps.candidate.outputs.source_sha }}
     steps:
       - name: Checkout main
         uses: actions/checkout@v5
         with:
           ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate request and capture immutable candidate
+        id: candidate
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "${GITHUB_REF}" = "refs/heads/main"
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git check-ref-format --normalize "refs/tags/v${VERSION}"
+          git fetch origin refs/heads/main:refs/remotes/origin/main --tags
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          if git cat-file -e "refs/tags/v${VERSION}" 2>/dev/null; then
+            echo "Tag v${VERSION} already exists." >&2
+            exit 1
+          fi
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  validate-windows-runtime:
+    name: Validate Windows portable runtime
+    needs: validate-release-request
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout immutable candidate
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.validate-release-request.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Setup Node 22
         uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install guardrail test dependencies
+        run: npm ci
+
+      - name: Run release guardrail tests
+        run: npm run test:release-config
 
       - name: Assemble Windows portable runtime
         run: node scripts/prepare-bundle.mjs
@@ -47,32 +90,36 @@ jobs:
           $missing = $required | Where-Object { -not (Test-Path $_) }
           if ($missing) { throw "Windows portable runtime files missing: $($missing -join ', ')" }
 
+  preflight-native-builds:
+    name: Preflight native builds
+    needs: validate-release-request
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release.yml
+    with:
+      source_ref: ${{ needs.validate-release-request.outputs.source_sha }}
+      publish: false
+
   create-release:
-    needs: validate-windows-runtime
     name: Create release version and tag
+    needs: [validate-release-request, validate-windows-runtime, preflight-native-builds]
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main
+      - name: Checkout validated candidate
         uses: actions/checkout@v5
         with:
-          ref: main
+          ref: ${{ needs.validate-release-request.outputs.source_sha }}
           fetch-depth: 0
 
-      - name: Validate release request
+      - name: Confirm main did not advance
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ needs.validate-release-request.outputs.source_sha }}
         run: |
           set -euo pipefail
-          test "${GITHUB_REF}" = "refs/heads/main"
-          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          git check-ref-format --normalize "refs/tags/v${VERSION}"
           git fetch origin refs/heads/main:refs/remotes/origin/main --tags
-          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
-          if git cat-file -e "refs/tags/v${VERSION}" 2>/dev/null; then
-            echo "Tag v${VERSION} already exists." >&2
-            exit 1
-          fi
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse origin/main)" = "$SOURCE_SHA"
 
       - name: Synchronize application versions
         shell: bash
@@ -108,4 +155,6 @@ jobs:
       contents: write
     uses: ./.github/workflows/release.yml
     with:
+      source_ref: v${{ inputs.version }}
       tag_name: v${{ inputs.version }}
+      publish: true
