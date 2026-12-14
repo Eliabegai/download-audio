@@ -171,6 +171,98 @@ fn extract_payload(exe: &Path, start: u64, len: u64, dest: &Path) -> Result<(), 
     Ok(())
 }
 
+#[cfg(test)]
+mod payload_tests {
+    use super::*;
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "downloader-pro-{name}-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn portable_fixture(dir: &Path) -> (PathBuf, Vec<u8>) {
+        let archive_path = dir.join("runtime.zip");
+        let contents = b"print('bridge')\n".to_vec();
+        {
+            let archive_file = File::create(&archive_path).unwrap();
+            let mut archive = zip::ZipWriter::new(archive_file);
+            archive
+                .start_file(
+                    "src/tauri_bridge.py",
+                    zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Deflated),
+                )
+                .unwrap();
+            archive.write_all(&contents).unwrap();
+            archive.finish().unwrap();
+        }
+
+        let payload = std::fs::read(&archive_path).unwrap();
+        let exe = dir.join("Downloader-Pro.exe");
+        let mut file = File::create(&exe).unwrap();
+        file.write_all(b"MZ executable fixture\0").unwrap();
+        file.write_all(&payload).unwrap();
+        file.write_all(&(payload.len() as u64).to_le_bytes())
+            .unwrap();
+        file.write_all(&PORTABLE_MAGIC.to_le_bytes()).unwrap();
+        (exe, contents)
+    }
+
+    #[test]
+    fn extracts_embedded_runtime_payload() {
+        let dir = temp_dir("payload");
+        let (exe, contents) = portable_fixture(&dir);
+        let (start, len) = embedded_payload(&exe).expect("fixture has an embedded payload");
+        let destination = dir.join("runtime");
+
+        extract_payload(&exe, start, len, &destination).unwrap();
+
+        assert_eq!(
+            std::fs::read(destination.join("src/tauri_bridge.py")).unwrap(),
+            contents
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rejects_truncated_embedded_runtime_without_output() {
+        let dir = temp_dir("truncated-payload");
+        let (exe, _) = portable_fixture(&dir);
+        let bytes = std::fs::read(&exe).unwrap();
+        let payload_start = bytes.len()
+            - PORTABLE_FOOTER as usize
+            - u64::from_le_bytes(
+                bytes[bytes.len() - PORTABLE_FOOTER as usize..bytes.len() - 8]
+                    .try_into()
+                    .unwrap(),
+            ) as usize;
+        let truncated_payload = &bytes[payload_start..bytes.len() - PORTABLE_FOOTER as usize - 8];
+        let corrupt = dir.join("corrupt.exe");
+        let mut file = File::create(&corrupt).unwrap();
+        file.write_all(&bytes[..payload_start]).unwrap();
+        file.write_all(truncated_payload).unwrap();
+        file.write_all(&(truncated_payload.len() as u64).to_le_bytes())
+            .unwrap();
+        file.write_all(&PORTABLE_MAGIC.to_le_bytes()).unwrap();
+        let (start, len) = embedded_payload(&corrupt).expect("corrupt fixture still has a footer");
+        let destination = dir.join("corrupt-runtime");
+
+        assert!(extract_payload(&corrupt, start, len, &destination).is_err());
+        assert!(!destination.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
 fn ensure_extracted(exe: &Path, start: u64, len: u64) -> Result<PathBuf, String> {
     let dest = runtime_install_dir();
     let stamp = dest.join(".payload-stamp");

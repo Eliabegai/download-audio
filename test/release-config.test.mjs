@@ -19,6 +19,22 @@ test("release profile favors a small distributable binary", async () => {
   assert.match(cargo, /^panic = "abort"$/m);
 });
 
+test("committed lockfiles meet JavaScript and Rust dependency floors", async () => {
+  const packageLock = JSON.parse(await read("apps/desktop/package-lock.json"));
+  const cargoLock = await read("apps/desktop/src-tauri/Cargo.lock");
+
+  assert.ok(
+    packageLock.packages["node_modules/vite"].version >= "8.1.6",
+    "vite must be at least 8.1.6",
+  );
+  assert.ok(
+    packageLock.packages["node_modules/source-map-js"].version >= "1.2.2",
+    "source-map-js must be at least 1.2.2",
+  );
+  assert.match(cargoLock, /name = "zip"\nversion = "(?:9\.(?:0\.(?:[5-9]\d*)|[1-9]\d*\.\d+)|[1-9]\d+\.\d+\.\d+)"/);
+  assert.match(cargoLock, /name = "cookie"\nversion = "(?:0\.18\.(?:[3-9]\d*)|0\.(?:1[9]|[2-9]\d)\.\d+|[1-9]\d+\.\d+\.\d+)"/);
+});
+
 test("release workflow builds native platform artifacts before publishing", async () => {
   const workflow = await read(".github/workflows/release.yml");
 
