@@ -80,18 +80,19 @@ npm run tauri:build
 
 ## Releases pelo GitHub Actions
 
-O workflow `.github/workflows/release.yml` executa builds nativos separados para macOS Apple Silicon, macOS Intel e Windows x64. Cada build é validado antes de seus arquivos serem reunidos; somente depois o workflow publica uma única GitHub Release com os instaladores/portáveis e os respectivos arquivos SHA-256.
+A publicação é iniciada exclusivamente pelo botão **Run workflow** do workflow **Create Release** na aba **Actions** do GitHub. Execute-o na branch `main` e informe uma versão sem o prefixo `v`, usando versão semântica simples, por exemplo `2.3.0`.
 
-Para publicar uma versão, atualize as versões do app conforme necessário, faça o commit e envie uma tag semântica `vX.Y.Z`:
+O workflow valida a versão, confirma que a tag `vX.Y.Z` ainda não existe e que o checkout corresponde à ponta atual de `main`. Em seguida, sincroniza a versão em `apps/desktop/package.json`, `apps/desktop/src-tauri/tauri.conf.json` e `apps/desktop/src-tauri/Cargo.toml`, faz o commit em `main` e cria a tag anotada `vX.Y.Z` no mesmo commit. A tag aciona o workflow **Build & Release**, que publica uma única GitHub Release. Pushes comuns para `main` não criam releases.
 
-```bash
-git tag vX.Y.Z
-git push origin vX.Y.Z
-```
+A release contém estes downloads, cada um acompanhado por seu arquivo `.sha256`:
 
-Também é possível usar **Run workflow** na aba Actions para testar os três builds. Esse disparo manual só guarda os artefatos do workflow e não cria uma GitHub Release.
+- `Downloader-Pro-macos-arm64.dmg` para macOS Apple Silicon.
+- `Downloader-Pro-macos-x64.dmg` para macOS Intel.
+- `Downloader-Pro-windows-x64.exe` para Windows x64. Este executável portátil inclui Python, yt-dlp, FFmpeg e Node.js; o computador de destino não precisa dessas instalações.
 
-Os builds são deliberadamente sem assinatura e sem notarização enquanto não há certificados. O macOS pode mostrar um aviso do Gatekeeper e o Windows pode mostrar um aviso do SmartScreen. Baixe apenas pela GitHub Release oficial e confira o arquivo `.sha256` correspondente. Para adicionar assinatura posteriormente, inclua os passos de assinatura/notarização no job de build antes do estágio dos arquivos; o fluxo de publicação permanece igual.
+Os builds são deliberadamente sem assinatura e sem notarização enquanto não há certificados. O macOS pode exibir um aviso do Gatekeeper e o Windows pode exibir um aviso do SmartScreen. Baixe somente pela GitHub Release oficial e confira o arquivo `.sha256` correspondente antes de abrir o download.
+
+Para verificar um checksum no macOS, execute `shasum -a 256 -c arquivo.sha256`. No Windows, execute `Get-FileHash .\arquivo.exe -Algorithm SHA256` e compare o valor com o conteúdo de `arquivo.exe.sha256`.
 
 ---
 

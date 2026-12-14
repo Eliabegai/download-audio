@@ -55,9 +55,59 @@ test("macOS builds have a tracked Tauri resource directory", async () => {
 test("documentation explains versioned releases and unsigned-install warnings", async () => {
   const readme = await read("README.md");
 
-  assert.match(readme, /git tag vX\.Y\.Z/);
-  assert.match(readme, /git push origin vX\.Y\.Z/);
+  assert.match(readme, /Run workflow/);
+  assert.match(readme, /Create Release/);
+  assert.match(readme, /versão sem o prefixo `v`/);
+  assert.match(readme, /Downloader-Pro-macos-arm64\.dmg/);
+  assert.match(readme, /Downloader-Pro-macos-x64\.dmg/);
+  assert.match(readme, /Downloader-Pro-windows-x64\.exe/);
+  assert.match(readme, /sha256/i);
   assert.match(readme, /Gatekeeper/);
   assert.match(readme, /SmartScreen/);
   assert.match(readme, /sem assinatura/i);
+});
+
+import { mkdtemp, mkdir, readFile as readFileFromPath, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+
+test("version synchronization updates every desktop manifest", async (t) => {
+  const fixture = await mkdtemp(join(tmpdir(), "download-audio-release-"));
+  const desktop = join(fixture, "apps", "desktop");
+  const tauri = join(desktop, "src-tauri");
+  await mkdir(tauri, { recursive: true });
+  await Promise.all([
+    writeFile(join(desktop, "package.json"), '{"version":"0.1.0"}\n'),
+    writeFile(join(tauri, "tauri.conf.json"), '{"version":"0.1.0"}\n'),
+    writeFile(join(tauri, "Cargo.toml"), '[package]\nversion = "0.1.0"\n'),
+  ]);
+  t.after(async () => {
+    await (await import("node:fs/promises")).rm(fixture, { recursive: true, force: true });
+  });
+
+  const result = spawnSync(process.execPath, ["scripts/sync-version.mjs", "2.3.0", "--root", fixture], {
+    cwd: new URL("../", import.meta.url),
+    encoding: "utf8",
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  for (const path of [
+    join(desktop, "package.json"),
+    join(tauri, "tauri.conf.json"),
+    join(tauri, "Cargo.toml"),
+  ]) {
+    assert.match(await readFileFromPath(path, "utf8"), /2\.3\.0/);
+  }
+});
+
+test("release creator is manually dispatched and creates an annotated version tag", async () => {
+  const workflow = await read(".github/workflows/create-release.yml");
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /version:[\s\S]*required: true/);
+  assert.match(workflow, /git check-ref-format --normalize "refs\/tags\/v\$\{VERSION\}"/);
+  assert.match(workflow, /git cat-file -e "refs\/tags\/v\$\{VERSION\}"/);
+  assert.match(workflow, /node scripts\/sync-version\.mjs "\$VERSION"/);
+  assert.match(workflow, /git tag -a "v\$\{VERSION\}"/);
+  assert.match(workflow, /concurrency:/);
 });
