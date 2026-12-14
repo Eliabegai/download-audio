@@ -69,3 +69,11 @@ jobs:
           git push origin HEAD:main
           git tag -a "v${VERSION}" -m "Release v${VERSION}"
           git push origin "v${VERSION}"
+
+  release:
+    needs: create-release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag_name: v${{ inputs.version }}

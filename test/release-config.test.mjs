@@ -39,7 +39,9 @@ test("release workflow builds native platform artifacts before publishing", asyn
   const workflow = await read(".github/workflows/release.yml");
 
   assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /workflow_call:\s*\n\s*inputs:\s*\n\s*tag_name:\s*\n\s*required: true\s*\n\s*type: string/);
   assert.match(workflow, /tags:\s*\n\s*- "v\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+"/);
+  assert.match(workflow, /uses: actions\/checkout@v5\s*\n\s*with:\s*\n\s*ref: \$\{\{ inputs\.tag_name \|\| github\.ref \}\}/);
   assert.match(workflow, /runner: macos-14/);
   assert.match(workflow, /target: aarch64-apple-darwin/);
   assert.match(workflow, /runner: macos-13/);
@@ -51,8 +53,10 @@ test("release workflow builds native platform artifacts before publishing", asyn
   assert.match(workflow, /shasum -a 256/);
   assert.match(workflow, /Get-FileHash/);
   assert.match(workflow, /needs: build/);
+  assert.match(workflow, /github\.event_name == 'push'[\s\S]*github\.event_name == 'workflow_call'/);
   assert.match(workflow, /actions\/download-artifact@v5/);
   assert.match(workflow, /softprops\/action-gh-release@v2/);
+  assert.match(workflow, /tag_name: \$\{\{ inputs\.tag_name \|\| github\.ref_name \}\}/);
 });
 
 test("Windows portable attachment follows an explicit native target", async () => {
@@ -108,22 +112,42 @@ test("version synchronization updates every desktop manifest", async (t) => {
   });
 
   assert.equal(result.status, 0, result.stderr);
-  for (const path of [
-    join(desktop, "package.json"),
-    join(tauri, "tauri.conf.json"),
-    join(tauri, "Cargo.toml"),
-  ]) {
-    assert.match(await readFileFromPath(path, "utf8"), /2\.3\.0/);
-  }
+  assert.equal(
+    await readFileFromPath(join(desktop, "package.json"), "utf8"),
+    '{\n  "version": "2.3.0"\n}\n',
+  );
+  assert.equal(
+    await readFileFromPath(join(tauri, "tauri.conf.json"), "utf8"),
+    '{\n  "version": "2.3.0"\n}\n',
+  );
+  assert.equal(
+    await readFileFromPath(join(tauri, "Cargo.toml"), "utf8"),
+    '[package]\nversion = "2.3.0"\n',
+  );
+
+  const prefixedVersion = spawnSync(
+    process.execPath,
+    ["scripts/sync-version.mjs", "v2.3.0", "--root", fixture],
+    { cwd: new URL("../", import.meta.url), encoding: "utf8" },
+  );
+  assert.notEqual(prefixedVersion.status, 0);
+  assert.match(prefixedVersion.stderr, /plain semantic versioning/);
 });
 
 test("release creator is manually dispatched and creates an annotated version tag", async () => {
   const workflow = await read(".github/workflows/create-release.yml");
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /version:[\s\S]*required: true/);
+  assert.match(workflow, /test "\$\{GITHUB_REF\}" = "refs\/heads\/main"/);
+  assert.match(workflow, /\[\[ "\$VERSION" =~ \^\(0\|\[1-9\]\[0-9\]\*\)\\\.\(0\|\[1-9\]\[0-9\]\*\)\\\.\(0\|\[1-9\]\[0-9\]\*\)\$/);
   assert.match(workflow, /git check-ref-format --normalize "refs\/tags\/v\$\{VERSION\}"/);
   assert.match(workflow, /git cat-file -e "refs\/tags\/v\$\{VERSION\}"/);
   assert.match(workflow, /node scripts\/sync-version\.mjs "\$VERSION"/);
+  assert.match(workflow, /git push origin HEAD:main/);
   assert.match(workflow, /git tag -a "v\$\{VERSION\}"/);
+  assert.match(workflow, /git push origin "v\$\{VERSION\}"/);
   assert.match(workflow, /concurrency:/);
+  assert.match(workflow, /release:\s*\n\s*needs: create-release[\s\S]*uses: \.\/\.github\/workflows\/release\.yml/);
+  assert.match(workflow, /permissions:\s*\n\s*contents: write[\s\S]*uses: \.\/\.github\/workflows\/release\.yml/);
+  assert.match(workflow, /tag_name: v\$\{\{ inputs\.version \}\}/);
 });
