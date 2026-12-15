@@ -142,9 +142,9 @@ jobs:
             manifest="$asset.sha256"
             test -f "release/$asset"
             test -f "release/$manifest"
-            expected="$(awk '{print $1}' "release/$manifest")"
+            expected_hash="$(awk '{print $1}' "release/$manifest")"
             actual="$(shasum -a 256 "release/$asset" | awk '{print $1}')"
-            test "$actual" = "$expected"
+            test "$actual" = "$expected_hash"
             grep -Eq "^[0-9a-f]{64} +\\*?${asset}$" "release/$manifest"
           done
 
@@ -206,9 +206,9 @@ jobs:
             manifest="$asset.sha256"
             test -f "release/$asset"
             test -f "release/$manifest"
-            expected="$(awk '{print $1}' "release/$manifest")"
+            expected_hash="$(awk '{print $1}' "release/$manifest")"
             actual="$(shasum -a 256 "release/$asset" | awk '{print $1}')"
-            test "$actual" = "$expected"
+            test "$actual" = "$expected_hash"
             grep -Eq "^[0-9a-f]{64} +\\*?${asset}$" "release/$manifest"
           done
       - name: Publish unsigned release
