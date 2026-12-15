@@ -84,7 +84,7 @@ A publicação é iniciada exclusivamente pelo botão **Run workflow** do workfl
 
 O workflow cria um commit de candidato em uma branch temporária `release-candidates/`, valida o runtime Windows e os três builds nativos nesse commit versionado e só então promove `main` e cria a tag com um push atômico. Falhas deixam somente a branch candidata para inspeção e limpeza; depois de uma publicação bem-sucedida, o workflow remove essa branch temporária. `main` e tags permanecem inalterados. Pushes diretos de tags `v*` não publicam releases.
 
-A publicação mantém um gate estrito: todas as três plataformas devem concluir e enviar seus artefatos antes de criar a GitHub Release. A publicação recompila o mesmo commit com Rust `1.88` para anexar os artefatos, em vez de reutilizar os binários de preflight. Se uma execução de publicação falhar por problema transitório, reexecute-a para a mesma tag. Se exigir mudança de fonte, não mova nem recrie a tag: corrija `main`, valide e publique uma nova versão de patch.
+A publicação mantém um gate estrito: os artefatos verificados do preflight são promovidos para a GitHub Release sem recompilação. Falhas antes da promoção deixam apenas a branch candidata; após a promoção, a tag existe e uma falha transitória de publicação deve ser reexecutada para a mesma tag. Se exigir mudança de fonte, não mova nem recrie a tag: corrija `main`, valide e publique uma nova versão de patch.
 
 A release contém estes downloads, cada um acompanhado por seu arquivo `.sha256`:
 

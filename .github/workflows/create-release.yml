@@ -91,7 +91,6 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       source_ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
-      publish: false
 
   create-release:
     name: Atomically promote and tag release

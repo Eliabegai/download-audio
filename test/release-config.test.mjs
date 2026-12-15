@@ -135,7 +135,7 @@ test("documentation explains the remediated toolchain and release flow", async (
   assert.match(readme, /Pushes diretos de tags `v\*` não publicam releases/);
   assert.match(readme, /valida o runtime Windows e os três builds nativos/i);
   assert.match(readme, /`main` e tags permanecem inalterados/i);
-  assert.match(readme, /todas as três plataformas/i);
+  assert.match(readme, /artefatos verificados do preflight são promovidos/i);
   assert.match(readme, /release `autobuild-2026-12-14-12-45`, asset `879642336`/);
   assert.match(readme, /3790624780082365f47549d032f3770eeb2b1e8bd1f7b2e02dace1afa361b4ed/);
   assert.match(readme, /requirements\.windows\.lock/);
@@ -239,6 +239,7 @@ test("release creator validates the versioned candidate with all native builds b
 
   assert.match(workflow, /validate-release-request:[\s\S]*?source_sha:/);
   assert.match(workflow, /prepare-release-candidate:[\s\S]*?node scripts\/sync-version\.mjs/);
+  assert.doesNotMatch(workflow, /publish: false/);
   assert.match(workflow, /preflight-native-builds:[\s\S]*?uses: \.\/\.github\/workflows\/release\.yml/);
   assert.match(workflow, /create-release:[\s\S]*?needs: \[validate-release-request, prepare-release-candidate, preflight-native-builds\]/);
 });
