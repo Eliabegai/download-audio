@@ -33,3 +33,4 @@ apps/desktop/src/**/*.d.ts
 
 .agents/*
 .worktrees/*
+.superpowers
