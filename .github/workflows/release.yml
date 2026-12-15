@@ -40,74 +40,60 @@ jobs:
             target: x86_64-pc-windows-msvc
             asset: windows-x64
             portable: true
-
     runs-on: ${{ matrix.runner }}
-
     steps:
-      - name: Checkout immutable source
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_ref }}
           persist-credentials: false
-
-      - name: Setup Node 22
-        uses: actions/setup-node@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
-
-      - name: Setup Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo build
-        uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
-
-      - name: Install frontend dependencies
-        working-directory: apps/desktop
+      - working-directory: apps/desktop
         run: npm ci
-
-      - name: Validate frontend
-        run: npm run build --prefix apps/desktop
-
+      - run: npm run build --prefix apps/desktop
       - name: Prepare Windows portable runtime
         if: matrix.portable
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/prepare-bundle.mjs
-
-      - name: Build native Tauri bundle
-        run: npm run tauri --prefix apps/desktop -- build --target ${{ matrix.target }}
-
+      - run: npm run tauri --prefix apps/desktop -- build --target ${{ matrix.target }}
       - name: Attach Windows portable runtime
         if: matrix.portable
         env:
           TAURI_TARGET: ${{ matrix.target }}
         run: node scripts/attach-portable.mjs
-
-      - name: Stage macOS release asset and checksum
-        if: inputs.publish && runner.os == 'macOS'
+      - name: Verify macOS bundle
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           dmg="$(find "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg" -name '*.dmg' -print -quit)"
           test -n "$dmg"
-          mkdir -p release
-          asset="release/Downloader-Pro-${{ matrix.asset }}.dmg"
-          cp "$dmg" "$asset"
-          shasum -a 256 "$asset" > "$asset.sha256"
-
-      - name: Stage Windows portable asset and checksum
-        if: inputs.publish && runner.os == 'Windows'
+          if [ "${{ inputs.publish }}" = true ]; then
+            mkdir -p release
+            asset="release/Downloader-Pro-${{ matrix.asset }}.dmg"
+            cp "$dmg" "$asset"
+            shasum -a 256 "$asset" > "$asset.sha256"
+          fi
+      - name: Verify Windows portable bundle
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $source = "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/portable/Downloader Pro.exe"
           if (-not (Test-Path $source)) { throw "Windows portable build not found: $source" }
-          New-Item -ItemType Directory -Force release | Out-Null
-          $asset = "release/Downloader-Pro-${{ matrix.asset }}.exe"
-          Copy-Item $source $asset
-          $hash = (Get-FileHash -Algorithm SHA256 $asset).Hash.ToLower()
-          "$hash *$(Split-Path -Leaf $asset)" | Set-Content -NoNewline "$asset.sha256"
-
+          if ("${{ inputs.publish }}" -eq "true") {
+            New-Item -ItemType Directory -Force release | Out-Null
+            $asset = "release/Downloader-Pro-${{ matrix.asset }}.exe"
+            Copy-Item $source $asset
+            $hash = (Get-FileHash -Algorithm SHA256 $asset).Hash.ToLower()
+            "$hash *$(Split-Path -Leaf $asset)" | Set-Content -NoNewline "$asset.sha256"
+          }
       - name: Upload validated release assets
         if: inputs.publish
         uses: actions/upload-artifact@v5
@@ -117,32 +103,31 @@ jobs:
           path: release/*
 
   release:
-    name: Publish GitHub Release
     if: inputs.publish
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
-
     steps:
-      - name: Download all platform assets
-        uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v5
         with:
           pattern: downloader-pro-*
           path: release
           merge-multiple: true
-
-      - name: Publish release assets and checksums
-        uses: softprops/action-gh-release@v2
+      - name: Verify complete release asset set
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=(
+            Downloader-Pro-macos-arm64.dmg Downloader-Pro-macos-arm64.dmg.sha256
+            Downloader-Pro-macos-x64.dmg Downloader-Pro-macos-x64.dmg.sha256
+            Downloader-Pro-windows-x64.exe Downloader-Pro-windows-x64.exe.sha256
+          )
+          test "$(find release -maxdepth 1 -type f | wc -l | tr -d ' ')" = "${#expected[@]}"
+          for asset in "${expected[@]}"; do test -f "release/$asset"; done
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag_name }}
           generate_release_notes: true
-          body: |
-            Builds unsigned do Downloader Pro para macOS Apple Silicon, macOS Intel e Windows x64.
-
-            Os arquivos `.sha256` permitem verificar a integridade de cada download.
-            No Windows, o executável portátil inclui Python, yt-dlp, FFmpeg e Node.js.
-
-            **Aviso de instalação:** esta versão não possui assinatura nem notarização. O macOS pode exibir um alerta do Gatekeeper e o Windows pode exibir um alerta do SmartScreen.
           files: release/*
           fail_on_unmatched_files: true

@@ -19,6 +19,14 @@ async function updateJson(relativePath) {
   await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
+async function updatePackageLock() {
+  const path = resolve(root, "apps/desktop/package-lock.json");
+  const lock = JSON.parse(await readFile(path, "utf8"));
+  lock.version = version;
+  if (lock.packages?.[""]) lock.packages[""].version = version;
+  await writeFile(path, `${JSON.stringify(lock, null, 2)}\n`);
+}
+
 async function updateCargo() {
   const manifestPath = resolve(root, "apps/desktop/src-tauri/Cargo.toml");
   const manifest = await readFile(manifestPath, "utf8");
@@ -38,6 +46,7 @@ async function updateCargo() {
 
 await Promise.all([
   updateJson("apps/desktop/package.json"),
+  updatePackageLock(),
   updateJson("apps/desktop/src-tauri/tauri.conf.json"),
   updateCargo(),
 ]);

@@ -14,21 +14,27 @@ $PythonZipUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-
 $PythonZipHash = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
 $PipWheelUrl = "https://files.pythonhosted.org/packages/ef/7d/500c9ad20238fcfcb4cb9243eede163594d7020ce87bd9610c9e02771876/pip-24.3.1-py3-none-any.whl"
 $PipWheelHash = "3790624780082365f47549d032f3770eeb2b1e8bd1f7b2e02dace1afa361b4ed"
-$FfmpegZipUrl = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/assets/879905419"
-$FfmpegZipHash = "d3dc4b2d14b7a84837a22316edf456ff47deb1e35338fe102df6a9af81b9a49d"
+$FfmpegZipUrl = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/assets/879642336"
+$FfmpegZipHash = "c161229e3f27315f0749fb5e88ecf9f7773c713cf3c62a8228e56e57c75707c0"
 $NodeZipUrl = "https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip"
 $NodeZipHash = "55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217"
 
 function Get-File($Url, $Destination, $ExpectedHash) {
     for ($attempt = 1; $attempt -le 2; $attempt++) {
-        if (-not (Test-Path $Destination)) {
-            Write-Host "Baixando $Url"
-            Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing -Headers @{ Accept = "application/octet-stream"; "User-Agent" = "Downloader-Pro" }
-        }
+        try {
+            if (-not (Test-Path $Destination)) {
+                Write-Host "Baixando $Url"
+                $headers = @{ Accept = "application/octet-stream"; "User-Agent" = "Downloader-Pro" }
+                if ($env:GITHUB_TOKEN -and $Url -like "https://api.github.com/*") { $headers.Authorization = "Bearer $env:GITHUB_TOKEN" }
+                Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing -Headers $headers
+            }
 
-        $actualHash = (Get-FileHash -Algorithm SHA256 $Destination).Hash.ToLowerInvariant()
-        if ($actualHash -eq $ExpectedHash) { return }
-        Remove-Item -Force $Destination
+            $actualHash = (Get-FileHash -Algorithm SHA256 $Destination).Hash.ToLowerInvariant()
+            if ($actualHash -eq $ExpectedHash) { return }
+        } catch {
+            if ($attempt -eq 2) { throw }
+        }
+        Remove-Item -Force $Destination -ErrorAction SilentlyContinue
     }
 
     throw "Checksum SHA-256 inválido para $Destination"
@@ -43,7 +49,8 @@ $PythonExe = Join-Path $PythonDir "python.exe"
 $Stamp = Join-Path $PythonDir ".bundle-stamp"
 $RequirementsLock = Join-Path $RepoRoot "requirements.windows.lock"
 $sha = [System.Security.Cryptography.SHA256]::Create()
-$ReqHash = [System.BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($RequirementsLock))).Replace("-", "")
+$PinHash = "$PythonZipHash|$PipWheelHash|$FfmpegZipHash|$NodeZipHash"
+$StampHash = "$ReqHash|$PinHash"
 
 if (-not (Test-Path $PythonExe)) {
     $zip = Join-Path $Cache "python-embed-$PythonZipHash.zip"
@@ -62,7 +69,7 @@ if ($pthLines -notcontains "import site") { $pthLines += "import site" }
 if ($pthLines -notcontains "..\src") { $pthLines += "..\src" }
 Set-Content -Path $Pth.FullName -Value $pthLines -Encoding ascii
 
-$NeedsPip = -not (Test-Path $Stamp) -or ((Get-Content $Stamp -Raw).Trim() -ne $ReqHash)
+$NeedsPip = -not (Test-Path $Stamp) -or ((Get-Content $Stamp -Raw).Trim() -ne $StampHash)
 if ($NeedsPip) {
     $pipWheel = Join-Path $Cache "pip-24.3.1-$PipWheelHash.whl"
     Get-File $PipWheelUrl $pipWheel $PipWheelHash
@@ -72,7 +79,7 @@ if ($NeedsPip) {
     if ($LASTEXITCODE -ne 0) { throw "pip bootstrap falhou ($LASTEXITCODE)" }
     & $PythonExe -m pip install --require-hashes -r $RequirementsLock
     if ($LASTEXITCODE -ne 0) { throw "pip install falhou ($LASTEXITCODE)" }
-    Set-Content -Path $Stamp -Value $ReqHash -Encoding ascii
+    Set-Content -Path $Stamp -Value $StampHash -Encoding ascii
 }
 
 $Ffmpeg = Join-Path $BinDir "ffmpeg.exe"

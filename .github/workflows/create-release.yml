@@ -24,15 +24,12 @@ jobs:
     outputs:
       source_sha: ${{ steps.candidate.outputs.source_sha }}
     steps:
-      - name: Checkout main
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Validate request and capture immutable candidate
-        id: candidate
+      - id: candidate
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
@@ -49,112 +46,79 @@ jobs:
           fi
           echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  validate-windows-runtime:
-    name: Validate Windows portable runtime
+  prepare-release-candidate:
+    name: Prepare versioned release candidate
     needs: validate-release-request
-    runs-on: windows-latest
-    permissions:
-      contents: read
+    runs-on: ubuntu-latest
+    outputs:
+      release_sha: ${{ steps.commit.outputs.release_sha }}
+      candidate_ref: ${{ steps.commit.outputs.candidate_ref }}
     steps:
-      - name: Checkout immutable candidate
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.validate-release-request.outputs.source_sha }}
-          persist-credentials: false
-
-      - name: Setup Node 22
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
-
-      - name: Install guardrail test dependencies
-        run: npm ci
-
-      - name: Run release guardrail tests
-        run: npm run test:release-config
-
-      - name: Assemble Windows portable runtime
-        run: node scripts/prepare-bundle.mjs
-
-      - name: Verify assembled runtime files
-        shell: pwsh
+          fetch-depth: 0
+      - id: commit
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ needs.validate-release-request.outputs.source_sha }}
         run: |
-          $required = @(
-            "apps/desktop/src-tauri/resources/python/python.exe",
-            "apps/desktop/src-tauri/resources/bin/ffmpeg.exe",
-            "apps/desktop/src-tauri/resources/bin/ffprobe.exe",
-            "apps/desktop/src-tauri/resources/bin/node.exe"
-          )
-          $missing = $required | Where-Object { -not (Test-Path $_) }
-          if ($missing) { throw "Windows portable runtime files missing: $($missing -join ', ')" }
+          set -euo pipefail
+          node scripts/sync-version.mjs "$VERSION"
+          git diff --exit-code -- apps/desktop/package.json apps/desktop/package-lock.json apps/desktop/src-tauri/tauri.conf.json apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/Cargo.lock || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/desktop/package.json apps/desktop/package-lock.json apps/desktop/src-tauri/tauri.conf.json apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/Cargo.lock
+          git commit -m "chore: release v${VERSION}"
+          candidate_ref="release-candidates/v${VERSION}-${GITHUB_RUN_ID}"
+          git push origin "HEAD:refs/heads/${candidate_ref}"
+          echo "release_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "candidate_ref=$candidate_ref" >> "$GITHUB_OUTPUT"
 
   preflight-native-builds:
     name: Preflight native builds
-    needs: validate-release-request
+    needs: prepare-release-candidate
     permissions:
       contents: read
     uses: ./.github/workflows/release.yml
     with:
-      source_ref: ${{ needs.validate-release-request.outputs.source_sha }}
+      source_ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
       publish: false
 
   create-release:
-    name: Create release version and tag
-    needs: [validate-release-request, validate-windows-runtime, preflight-native-builds]
+    name: Atomically promote and tag release
+    needs: [validate-release-request, prepare-release-candidate, preflight-native-builds]
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout validated candidate
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
-          ref: ${{ needs.validate-release-request.outputs.source_sha }}
+          ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
           fetch-depth: 0
-
-      - name: Confirm main did not advance
-        shell: bash
+      - shell: bash
         env:
+          VERSION: ${{ inputs.version }}
           SOURCE_SHA: ${{ needs.validate-release-request.outputs.source_sha }}
+          RELEASE_SHA: ${{ needs.prepare-release-candidate.outputs.release_sha }}
         run: |
           set -euo pipefail
           git fetch origin refs/heads/main:refs/remotes/origin/main --tags
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_SHA"
           test "$(git rev-parse origin/main)" = "$SOURCE_SHA"
-
-      - name: Synchronize application versions
-        shell: bash
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          node scripts/sync-version.mjs "$VERSION"
-          if git diff --quiet; then
-            echo "Version ${VERSION} is already synchronized; refusing to create an uncommitted release tag." >&2
+          if git cat-file -e "refs/tags/v${VERSION}" 2>/dev/null; then
+            echo "Tag v${VERSION} already exists." >&2
             exit 1
           fi
-
-      - name: Commit, tag, and push release
-        shell: bash
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/desktop/package.json apps/desktop/src-tauri/tauri.conf.json apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/Cargo.lock
-          git commit -m "chore: release v${VERSION}"
-          git fetch origin refs/heads/main:refs/remotes/origin/main --tags
-          test "$(git rev-parse HEAD^)" = "$(git rev-parse origin/main)"
-          git push origin HEAD:main
           git tag -a "v${VERSION}" -m "Release v${VERSION}"
-          git push origin "v${VERSION}"
+          git push --atomic origin HEAD:refs/heads/main refs/tags/v${VERSION}
 
   release:
-    needs: create-release
+    needs: [prepare-release-candidate, create-release]
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml
     with:
-      source_ref: v${{ inputs.version }}
+      source_ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
       tag_name: v${{ inputs.version }}
       publish: true

@@ -82,7 +82,7 @@ npm run tauri:build
 
 A publicação é iniciada exclusivamente pelo botão **Run workflow** do workflow **Create Release** na aba **Actions** do GitHub. Execute-o na branch `main` e informe uma versão sem o prefixo `v`, usando versão semântica simples, por exemplo `2.6.0`.
 
-O workflow captura um SHA imutável de `main`, valida a solicitação e executa a validação completa do runtime portátil do Windows e os três builds nativos nesse mesmo SHA antes de criar qualquer tag. Se alguma dessas etapas falhar ou se `main` avançar, nenhuma tag é criada. Depois das validações, o workflow sincroniza versões, incluindo o pacote raiz em `Cargo.lock`, faz o commit em `main` e cria a tag anotada `vX.Y.Z` no mesmo commit. Somente **Create Release** chama a publicação; pushes diretos de tags `v*` não publicam releases.
+O workflow cria um commit de candidato em uma branch temporária `release-candidates/`, valida o runtime Windows e os três builds nativos nesse commit versionado e só então promove `main` e cria a tag com um push atômico. Falhas deixam somente a branch candidata para inspeção e limpeza; `main` e tags permanecem inalterados. Pushes diretos de tags `v*` não publicam releases.
 
 A publicação mantém um gate estrito: todas as três plataformas devem concluir e enviar seus artefatos antes de criar a GitHub Release. Se qualquer build falhar após a tag, não publique uma release parcial, não mova nem recrie a tag. Corrija o problema em `main`, valide a correção e publique uma nova versão de patch.
 
@@ -98,7 +98,7 @@ Para verificar um checksum no macOS, execute `shasum -a 256 -c arquivo.sha256`. 
 
 ### Manutenção do runtime portátil
 
-O runtime Windows usa entradas imutáveis e verifica SHA-256 antes de cada extração: Python `3.12.10` (`4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3`), FFmpeg BtbN Auto-Build `2026-12-14 12:45`, asset `879905419` (`d3dc4b2d14b7a84837a22316edf456ff47deb1e35338fe102df6a9af81b9a49d`), Node.js `22.14.0` (`55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217`) e wheel `pip 24.3.1` (`3790624780082365f47549d032f3770eeb2b1e8bd1f7b2e02dace1afa361b4ed`). As dependências Python embarcadas vêm de `requirements.windows.lock`, com hashes obrigatórios.
+O runtime Windows usa entradas imutáveis e verifica SHA-256 antes de cada extração: Python `3.12.10` (`4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3`), FFmpeg BtbN Auto-Build `2026-12-14 12:45`, release `autobuild-2026-12-14-12-45`, asset `879642336`, arquivo `ffmpeg-N-129980-g60a52807d7-win64-gpl.zip` (206212218 bytes) (`c161229e3f27315f0749fb5e88ecf9f7773c713cf3c62a8228e56e57c75707c0`), Node.js `22.14.0` (`55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217`) e wheel `pip 24.3.1` (`3790624780082365f47549d032f3770eeb2b1e8bd1f7b2e02dace1afa361b4ed`). As dependências Python embarcadas vêm de `requirements.windows.lock`, com hashes obrigatórios.
 
 Para atualizar deliberadamente qualquer entrada, escolha uma versão upstream exata, obtenha e confira seu SHA-256, atualize URL/identificador e hash em `scripts/prepare-windows-bundle.ps1`, regenere `requirements.windows.lock` com hashes quando aplicável, atualize estes registros e execute a validação completa do runtime Windows em revisão. Não substitua por URLs `latest` ou hashes não revisados.
 

@@ -2,8 +2,7 @@ name: Release Guardrails
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
 
 permissions:
@@ -11,18 +10,27 @@ permissions:
 
 jobs:
   release-config:
-    name: Verify release guardrails
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
-
-      - run: npm ci
       - run: npm run test:release-config
+      - working-directory: apps/desktop
+        run: npm ci
+      - run: npm run build --prefix apps/desktop
+  windows-runtime-script:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("scripts/prepare-windows-bundle.ps1", [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count) { throw ($errors | Out-String) }

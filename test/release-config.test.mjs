@@ -21,6 +21,9 @@ test("release profile favors a small distributable binary", async () => {
 
 test("committed lockfiles meet JavaScript and Rust dependency floors", async () => {
   const packageLock = JSON.parse(await read("apps/desktop/package-lock.json"));
+  const packageManifest = JSON.parse(await read("apps/desktop/package.json"));
+  assert.equal(packageLock.version, packageManifest.version);
+  assert.equal(packageLock.packages[""].version, packageManifest.version);
   const cargoToml = await read("apps/desktop/src-tauri/Cargo.toml");
   const cargoLock = await read("apps/desktop/src-tauri/Cargo.lock");
   const cargoVersion = cargoToml.match(/^version = "([^"]+)"$/m)?.[1];
@@ -73,14 +76,18 @@ test("Windows portable preparation pins and verifies downloaded runtime inputs",
   const prepareScript = await read("scripts/prepare-windows-bundle.ps1");
   const requirementsLock = await read("requirements.windows.lock");
 
-  assert.match(requirementsLock, /--hash=sha256:/);
+  const requirements = (await read("requirements.txt")).trim().split("\n");
+  const directRequirements = requirements.map((entry) => entry.replace(/\[.*?\]/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  for (const requirement of directRequirements) {
+    assert.match(requirementsLock, new RegExp(`^${requirement}\\s+\\\\`, "m"));
+  }
   assert.match(prepareScript, /--require-hashes -r \$RequirementsLock/);
   assert.match(prepareScript, /pip-24\.3\.1-py3-none-any\.whl/);
   assert.doesNotMatch(prepareScript, /bootstrap\.pypa\.io/);
   assert.match(prepareScript, /python-3\.12\.10-embed-amd64\.zip/);
   assert.match(prepareScript, /4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3/);
-  assert.match(prepareScript, /releases\/assets\/879905419/);
-  assert.match(prepareScript, /d3dc4b2d14b7a84837a22316edf456ff47deb1e35338fe102df6a9af81b9a49d/);
+  assert.match(prepareScript, /releases\/assets\/879642336/);
+  assert.match(prepareScript, /c161229e3f27315f0749fb5e88ecf9f7773c713cf3c62a8228e56e57c75707c0/);
   assert.match(prepareScript, /node-v22\.14\.0-win-x64\.zip/);
   assert.match(prepareScript, /55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217/);
   assert.match(prepareScript, /Get-FileHash -Algorithm SHA256/);
@@ -122,12 +129,12 @@ test("documentation explains the remediated toolchain and release flow", async (
   assert.match(readme, /Run workflow/);
   assert.match(readme, /Create Release/);
   assert.match(readme, /versão sem o prefixo `v`/);
-  assert.match(readme, /SHA imutável de `main`/);
-  assert.match(readme, /Somente \*\*Create Release\*\* chama a publicação/);
-  assert.match(readme, /validação completa do runtime portátil do Windows/i);
-  assert.match(readme, /nenhuma tag é criada/i);
+  assert.match(readme, /commit de candidato em uma branch temporária/);
+  assert.match(readme, /Pushes diretos de tags `v\*` não publicam releases/);
+  assert.match(readme, /valida o runtime Windows e os três builds nativos/i);
+  assert.match(readme, /`main` e tags permanecem inalterados/i);
   assert.match(readme, /todas as três plataformas/i);
-  assert.match(readme, /FFmpeg BtbN Auto-Build `2026-12-14 12:45`, asset `879905419`/);
+  assert.match(readme, /release `autobuild-2026-12-14-12-45`, asset `879642336`/);
   assert.match(readme, /3790624780082365f47549d032f3770eeb2b1e8bd1f7b2e02dace1afa361b4ed/);
   assert.match(readme, /requirements\.windows\.lock/);
   assert.match(readme, /SHA-256/i);
@@ -162,6 +169,7 @@ test("version synchronization updates every desktop manifest", async (t) => {
   await mkdir(tauri, { recursive: true });
   await Promise.all([
     writeFile(join(desktop, "package.json"), '{"version":"0.1.0"}\n'),
+    writeFile(join(desktop, "package-lock.json"), '{"version":"0.1.0","packages":{"":{"version":"0.1.0"}}}\n'),
     writeFile(join(tauri, "tauri.conf.json"), '{"version":"0.1.0"}\n'),
     writeFile(join(tauri, "Cargo.toml"), '[package]\nversion = "0.1.0"\n'),
     writeFile(join(tauri, "Cargo.lock"), '[[package]]\nname = "downloader_pro_desktop"\nversion = "0.1.0"\n'),
@@ -179,6 +187,10 @@ test("version synchronization updates every desktop manifest", async (t) => {
   assert.equal(
     await readFileFromPath(join(desktop, "package.json"), "utf8"),
     '{\n  "version": "2.3.0"\n}\n',
+  );
+  assert.equal(
+    await readFileFromPath(join(desktop, "package-lock.json"), "utf8"),
+    '{\n  "version": "2.3.0",\n  "packages": {\n    "": {\n      "version": "2.3.0"\n    }\n  }\n}\n',
   );
   assert.equal(
     await readFileFromPath(join(tauri, "tauri.conf.json"), "utf8"),
@@ -210,16 +222,23 @@ test("release guardrails run on every push and pull request", async () => {
   assert.match(workflow, /npm run test:release-config/);
 });
 
-test("release creator validates the full Windows runtime before tagging", async () => {
+test("release creator preflights an immutable versioned candidate before tagging", async () => {
+  const workflow = await read(".github/workflows/create-release.yml");
+
+  assert.match(workflow, /prepare-release-candidate:[\s\S]*?release_sha:/);
+  assert.match(workflow, /preflight-native-builds:[\s\S]*?needs: prepare-release-candidate/);
+  assert.match(workflow, /preflight-native-builds:[\s\S]*?source_ref: \$\{\{ needs\.prepare-release-candidate\.outputs\.release_sha \}\}/);
+  assert.match(workflow, /git push --atomic origin HEAD:refs\/heads\/main refs\/tags\/v\$\{VERSION\}/);
+  assert.match(workflow, /publish: true/);
+});
+
+test("release creator validates the versioned candidate with all native builds before tagging", async () => {
   const workflow = await read(".github/workflows/create-release.yml");
 
   assert.match(workflow, /validate-release-request:[\s\S]*?source_sha:/);
-  assert.match(workflow, /validate-windows-runtime:[\s\S]*?needs: validate-release-request/);
-  assert.match(workflow, /validate-windows-runtime:[\s\S]*?persist-credentials: false/);
-  assert.match(workflow, /validate-windows-runtime:[\s\S]*?npm run test:release-config/);
-  assert.match(workflow, /validate-windows-runtime:[\s\S]*?node scripts\/prepare-bundle\.mjs/);
+  assert.match(workflow, /prepare-release-candidate:[\s\S]*?node scripts\/sync-version\.mjs/);
   assert.match(workflow, /preflight-native-builds:[\s\S]*?publish: false/);
-  assert.match(workflow, /create-release:[\s\S]*?needs: \[validate-release-request, validate-windows-runtime, preflight-native-builds\]/);
+  assert.match(workflow, /create-release:[\s\S]*?needs: \[validate-release-request, prepare-release-candidate, preflight-native-builds\]/);
 });
 
 test("release creator is manually dispatched and creates an annotated version tag", async () => {
@@ -231,12 +250,10 @@ test("release creator is manually dispatched and creates an annotated version ta
   assert.match(workflow, /git check-ref-format --normalize "refs\/tags\/v\$\{VERSION\}"/);
   assert.match(workflow, /git cat-file -e "refs\/tags\/v\$\{VERSION\}"/);
   assert.match(workflow, /node scripts\/sync-version\.mjs "\$VERSION"/);
-  assert.match(workflow, /git add apps\/desktop\/package\.json apps\/desktop\/src-tauri\/tauri\.conf\.json apps\/desktop\/src-tauri\/Cargo\.toml apps\/desktop\/src-tauri\/Cargo\.lock/);
-  assert.match(workflow, /git push origin HEAD:main/);
-  assert.match(workflow, /git tag -a "v\$\{VERSION\}"/);
-  assert.match(workflow, /git push origin "v\$\{VERSION\}"/);
+  assert.match(workflow, /git add apps\/desktop\/package\.json apps\/desktop\/package-lock\.json apps\/desktop\/src-tauri\/tauri\.conf\.json apps\/desktop\/src-tauri\/Cargo\.toml apps\/desktop\/src-tauri\/Cargo\.lock/);
+  assert.match(workflow, /git push --atomic origin HEAD:refs\/heads\/main refs\/tags\/v\$\{VERSION\}/);
   assert.match(workflow, /concurrency:/);
-  assert.match(workflow, /release:\s*\n\s*needs: create-release[\s\S]*uses: \.\/\.github\/workflows\/release\.yml/);
+  assert.match(workflow, /release:\s*\n\s*needs: \[prepare-release-candidate, create-release\][\s\S]*uses: \.\/\.github\/workflows\/release\.yml/);
   assert.match(workflow, /permissions:\s*\n\s*contents: write[\s\S]*uses: \.\/\.github\/workflows\/release\.yml/);
   assert.match(workflow, /tag_name: v\$\{\{ inputs\.version \}\}/);
 });
