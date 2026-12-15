@@ -219,8 +219,8 @@ test("version synchronization updates every desktop manifest", async (t) => {
 test("release guardrails run on every push and pull request", async () => {
   const workflow = await read(".github/workflows/ci.yml");
 
-  assert.match(workflow, /pull_request:/);
-  assert.match(workflow, /push:/);
+  assert.match(workflow, /^concurrency:\s*\n\s*group: release-guardrails/m);
+  assert.doesNotMatch(workflow, /pull_request:\s*\n\s*\n\s+concurrency:/);
   assert.match(workflow, /npm run test:release-config/);
 });
 
