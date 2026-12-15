@@ -1,6 +1,6 @@
 [package]
 name = "downloader_pro_desktop"
-version = "2.6.0"
+version = "2.6.2"
 description = "Downloader Pro desktop shell"
 authors = ["you"]
 edition = "2021"
