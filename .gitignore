@@ -30,3 +30,7 @@ apps/desktop/src/**/*.d.ts
 .cargo-local/
 
 .cursor
+
+# Local agent workflow state and worktrees
+.agents/
+.worktrees/
