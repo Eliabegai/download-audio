@@ -2,6 +2,7 @@
 # Python embeddable + yt-dlp, FFmpeg e Node.js, além dos scripts em src/.
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+Set-StrictMode -Version Latest
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $Resources = Join-Path $RepoRoot "apps\desktop\src-tauri\resources"
@@ -14,7 +15,7 @@ $PythonZipUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-
 $PythonZipHash = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
 $PipWheelUrl = "https://files.pythonhosted.org/packages/ef/7d/500c9ad20238fcfcb4cb9243eede163594d7020ce87bd9610c9e02771876/pip-24.3.1-py3-none-any.whl"
 $PipWheelHash = "3790624780082365f47549d032f3770eeb2b1e8bd1f7b2e02dace1afa361b4ed"
-$FfmpegZipUrl = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/assets/879642336"
+$FfmpegZipUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-14-12-45/ffmpeg-N-129980-g60a52807d7-win64-gpl.zip"
 $FfmpegZipHash = "c161229e3f27315f0749fb5e88ecf9f7773c713cf3c62a8228e56e57c75707c0"
 $NodeZipUrl = "https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip"
 $NodeZipHash = "55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217"
@@ -24,8 +25,7 @@ function Get-File($Url, $Destination, $ExpectedHash) {
         try {
             if (-not (Test-Path $Destination)) {
                 Write-Host "Baixando $Url"
-                $headers = @{ Accept = "application/octet-stream"; "User-Agent" = "Downloader-Pro" }
-                if ($env:GITHUB_TOKEN -and $Url -like "https://api.github.com/*") { $headers.Authorization = "Bearer $env:GITHUB_TOKEN" }
+                $headers = @{ "User-Agent" = "Downloader-Pro" }
                 Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing -Headers $headers
             }
 
@@ -48,9 +48,14 @@ Get-ChildItem (Join-Path $RepoRoot "src") -Filter "*.py" | Copy-Item -Destinatio
 $PythonExe = Join-Path $PythonDir "python.exe"
 $Stamp = Join-Path $PythonDir ".bundle-stamp"
 $RequirementsLock = Join-Path $RepoRoot "requirements.windows.lock"
-$sha = [System.Security.Cryptography.SHA256]::Create()
+$ReqHash = (Get-FileHash -Algorithm SHA256 $RequirementsLock).Hash.ToLowerInvariant()
 $PinHash = "$PythonZipHash|$PipWheelHash|$FfmpegZipHash|$NodeZipHash"
 $StampHash = "$ReqHash|$PinHash"
+$RuntimeStamp = Join-Path $Resources ".runtime-pins"
+if ((Test-Path $RuntimeStamp) -and ((Get-Content $RuntimeStamp -Raw).Trim() -ne $PinHash)) {
+    Remove-Item -Recurse -Force $PythonDir, $BinDir
+}
+New-Item -ItemType Directory -Force -Path $PythonDir, $BinDir | Out-Null
 
 if (-not (Test-Path $PythonExe)) {
     $zip = Join-Path $Cache "python-embed-$PythonZipHash.zip"
@@ -114,4 +119,5 @@ if (-not (Test-Path $Node)) {
 & $PythonExe -c "import yt_dlp; print('yt-dlp', yt_dlp.version.__version__)"
 if ($LASTEXITCODE -ne 0) { throw "yt-dlp não importou no Python portátil" }
 
+Set-Content -Path $RuntimeStamp -Value $PinHash -Encoding ascii
 Write-Host "Runtime portátil pronto em $Resources"

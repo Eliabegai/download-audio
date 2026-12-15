@@ -51,7 +51,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.88
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
@@ -60,8 +60,6 @@ jobs:
       - run: npm run build --prefix apps/desktop
       - name: Prepare Windows portable runtime
         if: matrix.portable
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/prepare-bundle.mjs
       - run: npm run tauri --prefix apps/desktop -- build --target ${{ matrix.target }}
       - name: Attach Windows portable runtime
@@ -125,9 +123,19 @@ jobs:
           )
           test "$(find release -maxdepth 1 -type f | wc -l | tr -d ' ')" = "${#expected[@]}"
           for asset in "${expected[@]}"; do test -f "release/$asset"; done
-      - uses: softprops/action-gh-release@v2
+      - name: Verify release checksums
+        shell: bash
+        run: |
+          cd release
+          shasum -a 256 -c *.sha256
+      - name: Publish unsigned release
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag_name }}
           generate_release_notes: true
+          body: |
+            Builds unsigned para macOS Apple Silicon, macOS Intel e Windows x64.
+
+            Confira os arquivos `.sha256` antes de abrir o download. No macOS, o Gatekeeper pode mostrar um aviso; no Windows, o SmartScreen pode mostrar um aviso. Não há assinatura nem notarização nesta versão.
           files: release/*
           fail_on_unmatched_files: true

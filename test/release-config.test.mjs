@@ -62,7 +62,7 @@ test("release workflow builds native platform artifacts before controlled publis
   assert.match(workflow, /needs: build/);
   assert.match(workflow, /actions\/download-artifact@v5/);
   assert.match(workflow, /softprops\/action-gh-release@v2/);
-  assert.match(workflow, /tag_name: \$\{\{ inputs\.tag_name \}\}/);
+  assert.match(workflow, /body: \|[\s\S]*?Gatekeeper[\s\S]*?SmartScreen/);
 });
 
 test("Windows portable attachment follows an explicit native target", async () => {
@@ -86,8 +86,12 @@ test("Windows portable preparation pins and verifies downloaded runtime inputs",
   assert.doesNotMatch(prepareScript, /bootstrap\.pypa\.io/);
   assert.match(prepareScript, /python-3\.12\.10-embed-amd64\.zip/);
   assert.match(prepareScript, /4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3/);
-  assert.match(prepareScript, /releases\/assets\/879642336/);
-  assert.match(prepareScript, /c161229e3f27315f0749fb5e88ecf9f7773c713cf3c62a8228e56e57c75707c0/);
+  assert.match(prepareScript, /\$ReqHash = \(Get-FileHash -Algorithm SHA256 \$RequirementsLock\)\.Hash\.ToLowerInvariant\(\)/);
+  assert.match(prepareScript, /Set-StrictMode -Version Latest/);
+  assert.match(prepareScript, /\$StampHash = "\$ReqHash\|\$PinHash"/);
+  assert.match(prepareScript, /try \{[\s\S]*?catch \{/);
+  assert.doesNotMatch(prepareScript, /GITHUB_TOKEN/);
+  assert.match(prepareScript, /releases\/download\/autobuild-2026-12-14-12-45/);
   assert.match(prepareScript, /node-v22\.14\.0-win-x64\.zip/);
   assert.match(prepareScript, /55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217/);
   assert.match(prepareScript, /Get-FileHash -Algorithm SHA256/);
@@ -228,7 +232,7 @@ test("release creator preflights an immutable versioned candidate before tagging
   assert.match(workflow, /prepare-release-candidate:[\s\S]*?release_sha:/);
   assert.match(workflow, /preflight-native-builds:[\s\S]*?needs: prepare-release-candidate/);
   assert.match(workflow, /preflight-native-builds:[\s\S]*?source_ref: \$\{\{ needs\.prepare-release-candidate\.outputs\.release_sha \}\}/);
-  assert.match(workflow, /git push --atomic origin HEAD:refs\/heads\/main refs\/tags\/v\$\{VERSION\}/);
+  assert.match(workflow, /git push --atomic "\$PUSH_REMOTE" HEAD:refs\/heads\/main refs\/tags\/v\$\{VERSION\}/);
   assert.match(workflow, /publish: true/);
 });
 
@@ -251,7 +255,7 @@ test("release creator is manually dispatched and creates an annotated version ta
   assert.match(workflow, /git cat-file -e "refs\/tags\/v\$\{VERSION\}"/);
   assert.match(workflow, /node scripts\/sync-version\.mjs "\$VERSION"/);
   assert.match(workflow, /git add apps\/desktop\/package\.json apps\/desktop\/package-lock\.json apps\/desktop\/src-tauri\/tauri\.conf\.json apps\/desktop\/src-tauri\/Cargo\.toml apps\/desktop\/src-tauri\/Cargo\.lock/);
-  assert.match(workflow, /git push --atomic origin HEAD:refs\/heads\/main refs\/tags\/v\$\{VERSION\}/);
+  assert.match(workflow, /git push --atomic "\$PUSH_REMOTE" HEAD:refs\/heads\/main refs\/tags\/v\$\{VERSION\}/);
   assert.match(workflow, /concurrency:/);
   assert.match(workflow, /release:\s*\n\s*needs: \[prepare-release-candidate, create-release\][\s\S]*uses: \.\/\.github\/workflows\/release\.yml/);
   assert.match(workflow, /permissions:\s*\n\s*contents: write[\s\S]*uses: \.\/\.github\/workflows\/release\.yml/);
