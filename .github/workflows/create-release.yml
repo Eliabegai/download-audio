@@ -124,18 +124,44 @@ jobs:
           git tag -a "v${VERSION}" -m "Release v${VERSION}"
           git push --atomic "$PUSH_REMOTE" HEAD:refs/heads/main refs/tags/v${VERSION}
 
-  release:
-    needs: [prepare-release-candidate, create-release]
+  publish-release:
+    needs: [preflight-native-builds, create-release]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    uses: ./.github/workflows/release.yml
-    with:
-      source_ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
-      tag_name: v${{ inputs.version }}
-      publish: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: downloader-pro-*
+          path: release
+          merge-multiple: true
+      - name: Verify complete artifact set and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=(
+            Downloader-Pro-macos-arm64.dmg Downloader-Pro-macos-arm64.dmg.sha256
+            Downloader-Pro-macos-x64.dmg Downloader-Pro-macos-x64.dmg.sha256
+            Downloader-Pro-windows-x64.exe Downloader-Pro-windows-x64.exe.sha256
+          )
+          test "$(find release -maxdepth 1 -type f | wc -l | tr -d ' ')" = "${#expected[@]}"
+          for asset in "${expected[@]}"; do test -f "release/$asset"; done
+          (cd release && shasum -a 256 -c *.sha256)
+      - name: Publish unsigned release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          generate_release_notes: true
+          body: |
+            Builds unsigned para macOS Apple Silicon, macOS Intel e Windows x64.
+
+            Confira os arquivos `.sha256` antes de abrir o download. No macOS, o Gatekeeper pode mostrar um aviso; no Windows, o SmartScreen pode mostrar um aviso. Não há assinatura nem notarização nesta versão.
+          files: release/*
+          fail_on_unmatched_files: true
 
   cleanup-release-candidate:
-    needs: [prepare-release-candidate, release]
+    needs: [prepare-release-candidate, publish-release]
     if: success()
     runs-on: ubuntu-latest
     permissions:

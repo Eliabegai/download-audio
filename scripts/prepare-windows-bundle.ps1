@@ -51,9 +51,19 @@ $RequirementsLock = Join-Path $RepoRoot "requirements.windows.lock"
 $ReqHash = (Get-FileHash -Algorithm SHA256 $RequirementsLock).Hash.ToLowerInvariant()
 $PinHash = "$PythonZipHash|$PipWheelHash|$FfmpegZipHash|$NodeZipHash"
 $StampHash = "$ReqHash|$PinHash"
+function Read-Stamp($Path) {
+    if (-not (Test-Path $Path)) { return "" }
+    $content = Get-Content $Path -Raw
+    if ($null -eq $content) { return "" }
+    return $content.Trim()
+}
+
 $RuntimeStamp = Join-Path $Resources ".runtime-pins"
-if ((Test-Path $RuntimeStamp) -and ((Get-Content $RuntimeStamp -Raw).Trim() -ne $PinHash)) {
-    Remove-Item -Recurse -Force $PythonDir, $BinDir
+$runtimeStampValue = Read-Stamp $RuntimeStamp
+$bundleStampValue = Read-Stamp $Stamp
+if ($runtimeStampValue -ne $PinHash -or $bundleStampValue -ne $StampHash) {
+    Remove-Item -Recurse -Force $PythonDir, $BinDir -ErrorAction SilentlyContinue
+    Remove-Item -Force $Stamp, $RuntimeStamp -ErrorAction SilentlyContinue
 }
 New-Item -ItemType Directory -Force -Path $PythonDir, $BinDir | Out-Null
 
@@ -74,7 +84,7 @@ if ($pthLines -notcontains "import site") { $pthLines += "import site" }
 if ($pthLines -notcontains "..\src") { $pthLines += "..\src" }
 Set-Content -Path $Pth.FullName -Value $pthLines -Encoding ascii
 
-$NeedsPip = -not (Test-Path $Stamp) -or ((Get-Content $Stamp -Raw).Trim() -ne $StampHash)
+$NeedsPip = (Read-Stamp $Stamp) -ne $StampHash
 if ($NeedsPip) {
     $pipWheel = Join-Path $Cache "pip-24.3.1-$PipWheelHash.whl"
     Get-File $PipWheelUrl $pipWheel $PipWheelHash

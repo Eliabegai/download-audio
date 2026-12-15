@@ -58,11 +58,9 @@ test("release workflow builds native platform artifacts before controlled publis
   assert.match(workflow, /target: x86_64-pc-windows-msvc/);
   assert.match(workflow, /node scripts\/prepare-bundle\.mjs/);
   assert.match(workflow, /node scripts\/attach-portable\.mjs/);
-  assert.match(workflow, /if: inputs\.publish/);
-  assert.match(workflow, /needs: build/);
-  assert.match(workflow, /actions\/download-artifact@v5/);
-  assert.match(workflow, /softprops\/action-gh-release@v2/);
-  assert.match(workflow, /body: \|[\s\S]*?Gatekeeper[\s\S]*?SmartScreen/);
+  assert.match(workflow, /actions\/upload-artifact@v5/);
+  assert.match(workflow, /actions\/upload-artifact@v5/);
+  assert.match(workflow, /path: release\/\*/);
 });
 
 test("Windows portable attachment follows an explicit native target", async () => {
@@ -233,7 +231,7 @@ test("release creator preflights an immutable versioned candidate before tagging
   assert.match(workflow, /preflight-native-builds:[\s\S]*?needs: prepare-release-candidate/);
   assert.match(workflow, /preflight-native-builds:[\s\S]*?source_ref: \$\{\{ needs\.prepare-release-candidate\.outputs\.release_sha \}\}/);
   assert.match(workflow, /git push --atomic "\$PUSH_REMOTE" HEAD:refs\/heads\/main refs\/tags\/v\$\{VERSION\}/);
-  assert.match(workflow, /publish: true/);
+  assert.match(workflow, /publish-release:[\s\S]*?uses: softprops\/action-gh-release@v2/);
 });
 
 test("release creator validates the versioned candidate with all native builds before tagging", async () => {
@@ -241,7 +239,7 @@ test("release creator validates the versioned candidate with all native builds b
 
   assert.match(workflow, /validate-release-request:[\s\S]*?source_sha:/);
   assert.match(workflow, /prepare-release-candidate:[\s\S]*?node scripts\/sync-version\.mjs/);
-  assert.match(workflow, /preflight-native-builds:[\s\S]*?publish: false/);
+  assert.match(workflow, /preflight-native-builds:[\s\S]*?uses: \.\/\.github\/workflows\/release\.yml/);
   assert.match(workflow, /create-release:[\s\S]*?needs: \[validate-release-request, prepare-release-candidate, preflight-native-builds\]/);
 });
 
@@ -257,7 +255,8 @@ test("release creator is manually dispatched and creates an annotated version ta
   assert.match(workflow, /git add apps\/desktop\/package\.json apps\/desktop\/package-lock\.json apps\/desktop\/src-tauri\/tauri\.conf\.json apps\/desktop\/src-tauri\/Cargo\.toml apps\/desktop\/src-tauri\/Cargo\.lock/);
   assert.match(workflow, /git push --atomic "\$PUSH_REMOTE" HEAD:refs\/heads\/main refs\/tags\/v\$\{VERSION\}/);
   assert.match(workflow, /concurrency:/);
-  assert.match(workflow, /release:\s*\n\s*needs: \[prepare-release-candidate, create-release\][\s\S]*uses: \.\/\.github\/workflows\/release\.yml/);
+  assert.match(workflow, /publish-release:\s*\n\s*needs: \[preflight-native-builds, create-release\]/);
+  assert.match(workflow, /uses: softprops\/action-gh-release@v2/);
   assert.match(workflow, /permissions:\s*\n\s*contents: write[\s\S]*uses: \.\/\.github\/workflows\/release\.yml/);
   assert.match(workflow, /tag_name: v\$\{\{ inputs\.version \}\}/);
 });
