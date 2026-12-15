@@ -126,10 +126,22 @@ test("Windows portable preparation invokes PowerShell with spawnSync", async () 
   assert.doesNotMatch(prepareBundle, /import \{ spawnSync \} from "node:child_process";[\s\S]*import \{ spawnSync \}/);
 });
 
-test("macOS builds have a tracked Tauri resource directory", async () => {
+test("macOS bundles have a tracked Tauri resource directory", async () => {
   const resource = await read("apps/desktop/src-tauri/resources/README.md");
 
   assert.match(resource, /portátil/i);
+});
+
+test("macOS bundles receive an outer ad-hoc signature before staging", async () => {
+  const config = JSON.parse(await read("apps/desktop/src-tauri/tauri.conf.json"));
+  const workflow = await read(".github/workflows/release.yml");
+  const signatureVerification = workflow.indexOf("- name: Verify macOS app bundle signature");
+  const artifactStaging = workflow.indexOf("- name: Stage macOS artifact and checksum");
+
+  assert.equal(config.bundle.macOS.signingIdentity, "-");
+  assert.match(workflow, /codesign --verify --deep --strict --verbose=2 "\$app"/);
+  assert.ok(signatureVerification >= 0);
+  assert.ok(artifactStaging > signatureVerification);
 });
 
 test("documentation explains the remediated toolchain and release flow", async () => {
