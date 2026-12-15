@@ -82,7 +82,9 @@ npm run tauri:build
 
 A publicação é iniciada exclusivamente pelo botão **Run workflow** do workflow **Create Release** na aba **Actions** do GitHub. Execute-o na branch `main` e informe uma versão sem o prefixo `v`, usando versão semântica simples, por exemplo `2.6.0`.
 
-O workflow valida a versão, confirma que a tag `vX.Y.Z` ainda não existe e que o checkout corresponde à ponta atual de `main`. Se a tag já existir, a execução é rejeitada antes de publicar qualquer release. Em seguida, sincroniza a versão em `apps/desktop/package.json`, `apps/desktop/src-tauri/tauri.conf.json` e `apps/desktop/src-tauri/Cargo.toml`, faz o commit em `main` e cria a tag anotada `vX.Y.Z` no mesmo commit. O trabalho reutilizável de build nativo e publicação depende dessa etapa e ocorre na mesma execução, produzindo uma única GitHub Release. Pushes comuns para `main` não publicam releases.
+O workflow cria um commit de candidato em uma branch temporária `release-candidates/`, valida o runtime Windows e os três builds nativos nesse commit versionado e só então promove `main` e cria a tag com um push atômico. Falhas deixam somente a branch candidata para inspeção e limpeza; depois de uma publicação bem-sucedida, o workflow remove essa branch temporária. `main` e tags permanecem inalterados. Pushes diretos de tags `v*` não publicam releases.
+
+A publicação mantém um gate estrito: os artefatos verificados do preflight são promovidos para uma GitHub Release em rascunho, sem recompilação. O workflow baixa e verifica novamente os arquivos desse rascunho antes de publicá-lo, portanto a primeira versão visível contém o conjunto completo de arquivos. Falhas antes da promoção deixam apenas a branch candidata; após a promoção, a tag existe e uma falha transitória de publicação deve ser reexecutada para a mesma tag. Se exigir mudança de fonte, não mova nem recrie a tag: corrija `main`, valide e publique uma nova versão de patch. Uma alteração em `main` durante o preflight faz a promoção abortar; congele merges durante a execução e reinicie a release com a nova base.
 
 A release contém estes downloads, cada um acompanhado por seu arquivo `.sha256`:
 
@@ -93,6 +95,14 @@ A release contém estes downloads, cada um acompanhado por seu arquivo `.sha256`
 Os builds são deliberadamente sem assinatura e sem notarização enquanto não há certificados. O macOS pode exibir um aviso do Gatekeeper e o Windows pode exibir um aviso do SmartScreen. Baixe somente pela GitHub Release oficial e confira o arquivo `.sha256` correspondente antes de abrir o download.
 
 Para verificar um checksum no macOS, execute `shasum -a 256 -c arquivo.sha256`. No Windows, execute `Get-FileHash .\arquivo.exe -Algorithm SHA256` e compare o valor com o conteúdo de `arquivo.exe.sha256`.
+
+### Manutenção do runtime portátil
+
+O runtime Windows usa entradas imutáveis e verifica SHA-256 antes de cada extração: Python `3.12.10` (`4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3`), FFmpeg BtbN Auto-Build `2026-12-14 12:45`, release `autobuild-2026-12-14-12-45`, asset `879642336`, arquivo `ffmpeg-N-129980-g60a52807d7-win64-gpl.zip` (206212218 bytes) (`c161229e3f27315f0749fb5e88ecf9f7773c713cf3c62a8228e56e57c75707c0`), Node.js `22.14.0` (`55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217`) e wheel `pip 24.3.1` (`3790624780082365f47549d032f3770eeb2b1e8bd1f7b2e02dace1afa361b4ed`). As dependências Python embarcadas vêm de `requirements.windows.lock`, com hashes obrigatórios.
+
+Para atualizar deliberadamente qualquer entrada, escolha uma versão upstream exata, obtenha e confira seu SHA-256, atualize URL/identificador e hash em `scripts/prepare-windows-bundle.ps1`, regenere a lockfile no Windows com `uv pip compile --python 3.12 --python-platform windows --generate-hashes --output-file requirements.windows.lock requirements.txt`, atualize estes registros e execute a validação completa do runtime Windows em revisão. Não substitua por URLs `latest` ou hashes não revisados. O `yt-dlp` pré-lançamento é necessário para a compatibilidade atual; se seu artefato desaparecer, regenere e revise a lockfile antes da próxima release.
+
+BtbN pode remover autobuilds antigos. O workflow **Release Guardrails** executa a preparação real do runtime Windows diariamente e em pull requests, com cache de downloads indexado pelos pins, para detectar uma URL removida ou um hash inválido antes de uma release. Essa validação agendada do runtime Windows é a detecção preventiva da disponibilidade do pin. Quando essa validação falhar por indisponibilidade do FFmpeg, escolha um novo asset BtbN disponível, revise sua licença e SHA-256, atualize a URL, o identificador e o hash acima, e valide novamente o runtime antes de aprovar a mudança. A ferramenta de lint também é fixa em `rhysd/actionlint:1.7.7@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9`; o PSScriptAnalyzer é fixo em `1.25.0`.
 
 ### Manutenção de segurança
 

@@ -19,16 +19,37 @@ async function updateJson(relativePath) {
   await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
+async function updatePackageLock() {
+  const path = resolve(root, "apps/desktop/package-lock.json");
+  const lock = JSON.parse(await readFile(path, "utf8"));
+  lock.version = version;
+  if (!lock.packages?.[""]) {
+    throw new Error("Could not update package-lock root package version.");
+  }
+  lock.packages[""].version = version;
+  await writeFile(path, `${JSON.stringify(lock, null, 2)}\n`);
+}
+
 async function updateCargo() {
-  const path = resolve(root, "apps/desktop/src-tauri/Cargo.toml");
-  const manifest = await readFile(path, "utf8");
-  const updated = manifest.replace(/^(version = )"[^"]+"$/m, `$1"${version}"`);
-  if (updated === manifest) throw new Error("Could not update Cargo package version.");
-  await writeFile(path, updated);
+  const manifestPath = resolve(root, "apps/desktop/src-tauri/Cargo.toml");
+  const manifest = await readFile(manifestPath, "utf8");
+  const updatedManifest = manifest.replace(/^(version = )"[^"]+"$/m, `$1"${version}"`);
+  if (updatedManifest === manifest) throw new Error("Could not update Cargo package version.");
+  await writeFile(manifestPath, updatedManifest);
+
+  const lockPath = resolve(root, "apps/desktop/src-tauri/Cargo.lock");
+  const lock = await readFile(lockPath, "utf8");
+  const updatedLock = lock.replace(
+    /(name = "downloader_pro_desktop"\nversion = )"[^"]+"/,
+    `$1"${version}"`,
+  );
+  if (updatedLock === lock) throw new Error("Could not update Cargo lock package version.");
+  await writeFile(lockPath, updatedLock);
 }
 
 await Promise.all([
   updateJson("apps/desktop/package.json"),
+  updatePackageLock(),
   updateJson("apps/desktop/src-tauri/tauri.conf.json"),
   updateCargo(),
 ]);

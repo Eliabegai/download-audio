@@ -4,29 +4,32 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Plain semantic version, for example 2.3.0
+        description: Plain semantic version, for example 2.6.1
         required: true
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: create-release-main
   cancel-in-progress: false
 
 jobs:
-  create-release:
-    name: Create release version and tag
+  validate-release-request:
+    name: Validate release request
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      source_sha: ${{ steps.candidate.outputs.source_sha }}
     steps:
-      - name: Checkout main
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           ref: main
           fetch-depth: 0
-
-      - name: Validate release request
+          persist-credentials: false
+      - id: candidate
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
@@ -41,39 +44,188 @@ jobs:
             echo "Tag v${VERSION} already exists." >&2
             exit 1
           fi
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Synchronize application versions
+  prepare-release-candidate:
+    name: Prepare versioned release candidate
+    needs: validate-release-request
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_sha: ${{ steps.commit.outputs.release_sha }}
+      candidate_ref: ${{ steps.commit.outputs.candidate_ref }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.validate-release-request.outputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: commit
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ needs.validate-release-request.outputs.source_sha }}
+          PUSH_REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
         run: |
           set -euo pipefail
           node scripts/sync-version.mjs "$VERSION"
           if git diff --quiet; then
-            echo "Version ${VERSION} is already synchronized; refusing to create an uncommitted release tag." >&2
+            echo "Version ${VERSION} is already synchronized; refusing to create an uncommitted release candidate." >&2
             exit 1
           fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/desktop/package.json apps/desktop/package-lock.json apps/desktop/src-tauri/tauri.conf.json apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/Cargo.lock
+          git commit -m "chore: release v${VERSION}"
+          candidate_ref="release-candidates/v${VERSION}-${GITHUB_RUN_ID}"
+          git push "$PUSH_REMOTE" "HEAD:refs/heads/${candidate_ref}"
+          echo "release_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "candidate_ref=$candidate_ref" >> "$GITHUB_OUTPUT"
 
-      - name: Commit, tag, and push release
+  validate-candidate-guardrails:
+    needs: prepare-release-candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - name: Install Linux Tauri build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm run test:release-config
+      - working-directory: apps/desktop/src-tauri
+        run: cargo check --locked
+
+  preflight-native-builds:
+    name: Preflight native builds
+    needs: [prepare-release-candidate, validate-candidate-guardrails]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release.yml
+    with:
+      source_ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
+
+  verify-release-artifacts:
+    needs: preflight-native-builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: downloader-pro-*
+          path: release
+          merge-multiple: true
+      - name: Verify complete artifact set and checksums
+        shell: bash
+        run: scripts/verify-release-artifacts.sh release
+
+  create-release:
+    name: Atomically promote and tag release
+    needs: [validate-release-request, prepare-release-candidate, preflight-native-builds, verify-release-artifacts]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ needs.validate-release-request.outputs.source_sha }}
+          RELEASE_SHA: ${{ needs.prepare-release-candidate.outputs.release_sha }}
+          PUSH_REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git fetch origin refs/heads/main:refs/remotes/origin/main --tags
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_SHA"
+          test "$(git rev-parse origin/main)" = "$SOURCE_SHA"
+          if git cat-file -e "refs/tags/v${VERSION}" 2>/dev/null; then
+            echo "Tag v${VERSION} already exists." >&2
+            exit 1
+          fi
+          git tag -a "v${VERSION}" -m "Release v${VERSION}"
+          git push --atomic "$PUSH_REMOTE" HEAD:refs/heads/main "refs/tags/v${VERSION}"
+
+  publish-release:
+    needs: [preflight-native-builds, create-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: downloader-pro-*
+          path: release
+          merge-multiple: true
+      - name: Verify complete artifact set and checksums
+        shell: bash
+        run: scripts/verify-release-artifacts.sh release
+      - name: Upload unsigned release draft
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          draft: true
+          generate_release_notes: true
+          body: |
+            Builds unsigned para macOS Apple Silicon, macOS Intel e Windows x64.
+
+            Confira os arquivos `.sha256` antes de abrir o download. No macOS, o Gatekeeper pode mostrar um aviso; no Windows, o SmartScreen pode mostrar um aviso. Não há assinatura nem notarização nesta versão.
+          files: release/*
+          fail_on_unmatched_files: true
+      - name: Verify uploaded draft artifacts
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/desktop/package.json apps/desktop/src-tauri/tauri.conf.json apps/desktop/src-tauri/Cargo.toml
-          git commit -m "chore: release v${VERSION}"
-          git fetch origin refs/heads/main:refs/remotes/origin/main --tags
-          test "$(git rev-parse HEAD^)" = "$(git rev-parse origin/main)"
-          git push origin HEAD:main
-          git tag -a "v${VERSION}" -m "Release v${VERSION}"
-          git push origin "v${VERSION}"
+          mkdir uploaded-release
+          gh release download "v${VERSION}" --dir uploaded-release --pattern "Downloader-Pro-*"
+          scripts/verify-release-artifacts.sh uploaded-release
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release edit "v${VERSION}" --draft=false
 
-  release:
-    needs: create-release
+  cleanup-release-candidate:
+    needs: [prepare-release-candidate, publish-release]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    uses: ./.github/workflows/release.yml
-    with:
-      tag_name: v${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-release-candidate.outputs.candidate_ref }}
+          persist-credentials: false
+      - name: Remove promoted candidate branch
+        shell: bash
+        env:
+          CANDIDATE_REF: ${{ needs.prepare-release-candidate.outputs.candidate_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config --get remote.origin.url
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git push origin --delete "$CANDIDATE_REF"
