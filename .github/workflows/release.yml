@@ -51,17 +51,35 @@ jobs:
       - working-directory: apps/desktop
         run: npm ci
       - run: npm run build --prefix apps/desktop
+      - name: Prepare macOS bundled runtime
+        if: runner.os == 'macOS'
+        env:
+          TAURI_TARGET: ${{ matrix.target }}
+        run: node scripts/prepare-bundle.mjs
       - name: Prepare Windows portable runtime
         if: matrix.portable
         run: node scripts/prepare-bundle.mjs
       - name: Build native Tauri bundle
         run: npm run tauri --prefix apps/desktop -- build --target ${{ matrix.target }} -- --locked
-      - name: Verify macOS app bundle signature
+      - name: Verify macOS bundled runtime contents and app bundle signature
         if: runner.os == 'macOS'
         shell: bash
         run: |
+          set -euo pipefail
           app="$(find "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos" -maxdepth 1 -name '*.app' -type d -print -quit)"
           test -n "$app"
+          runtime="$app/Contents/Resources/resources"
+          test -f "$runtime/src/tauri_bridge.py"
+          test -x "$runtime/python/bin/python3"
+          test -x "$runtime/bin/ffmpeg"
+          test -x "$runtime/bin/node"
+          test -f "$runtime/.runtime-pins"
+          if printf '{"query":""}' | PATH="$runtime/bin:$PATH" PYTHONNOUSERSITE=1 "$runtime/python/bin/python3" "$runtime/src/tauri_bridge.py" search >/dev/null 2>&1; then
+            echo "bridge accepted an invalid probe" >&2
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
           codesign --verify --deep --strict --verbose=2 "$app"
       - name: Attach Windows portable runtime
         if: matrix.portable

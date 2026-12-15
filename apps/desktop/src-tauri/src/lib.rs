@@ -66,7 +66,7 @@ fn project_root() -> PathBuf {
     RUNTIME_ROOT
         .get()
         .cloned()
-        .unwrap_or_else(|| exe_dir().join("resources"))
+        .unwrap_or_else(bundled_resource_dir)
 }
 
 fn exe_dir() -> PathBuf {
@@ -74,6 +74,23 @@ fn exe_dir() -> PathBuf {
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn bundled_resource_dir_for(executable_dir: &Path) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        return executable_dir
+            .parent()
+            .unwrap_or(executable_dir)
+            .join("Resources")
+            .join("resources");
+    }
+    #[cfg(not(target_os = "macos"))]
+    executable_dir.join("resources")
+}
+
+fn bundled_resource_dir() -> PathBuf {
+    bundled_resource_dir_for(&exe_dir())
 }
 
 fn runtime_install_dir() -> PathBuf {
@@ -219,6 +236,18 @@ mod payload_tests {
     }
 
     #[test]
+    fn resolves_macos_tauri_resources_outside_macos_executable_directory() {
+        let root = bundled_resource_dir_for(Path::new("/Applications/Downloader Pro.app/Contents/MacOS"));
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            root,
+            PathBuf::from("/Applications/Downloader Pro.app/Contents/Resources/resources")
+        );
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(root, PathBuf::from("/Applications/Downloader Pro.app/Contents/MacOS/resources"));
+    }
+
+    #[test]
     fn extracts_embedded_runtime_payload() {
         let dir = temp_dir("payload");
         let (exe, contents) = portable_fixture(&dir);
@@ -295,7 +324,7 @@ fn locate_runtime() -> Result<PathBuf, String> {
         return ensure_extracted(&exe, start, len);
     }
 
-    let sibling = exe_dir().join("resources");
+    let sibling = bundled_resource_dir();
     if bridge_script_path(&sibling).is_file() {
         return Ok(sibling);
     }
@@ -319,7 +348,7 @@ fn prepare_runtime() {
         }
         Err(err) => {
             let _ = RUNTIME_ERROR.set(err);
-            let _ = RUNTIME_ROOT.set(exe_dir().join("resources"));
+            let _ = RUNTIME_ROOT.set(bundled_resource_dir());
         }
     }
 }

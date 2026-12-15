@@ -88,11 +88,11 @@ A publicação mantém um gate estrito: os artefatos verificados do preflight s�
 
 A release contém estes downloads, cada um acompanhado por seu arquivo `.sha256`:
 
-- `Downloader-Pro-macos-arm64.dmg` para macOS Apple Silicon.
-- `Downloader-Pro-macos-x64.dmg` para macOS Intel.
+- `Downloader-Pro-macos-arm64.dmg` para macOS Apple Silicon. O `.app` inclui Python, `yt-dlp`, FFmpeg, Node.js e todos os scripts da bridge, incluindo `tauri_bridge.py`.
+- `Downloader-Pro-macos-x64.dmg` para macOS Intel, com o mesmo conjunto de runtime compilado para Intel.
 - `Downloader-Pro-windows-x64.exe` para Windows x64. Este executável portátil inclui Python, yt-dlp, FFmpeg e Node.js; o computador de destino não precisa dessas instalações.
 
-Os builds são deliberadamente sem assinatura e sem notarização enquanto não há certificados. O macOS pode exibir um aviso do Gatekeeper e o Windows pode exibir um aviso do SmartScreen. Baixe somente pela GitHub Release oficial e confira o arquivo `.sha256` correspondente antes de abrir o download.
+Os bundles macOS recebem assinatura ad-hoc para preservar a integridade do conteúdo depois do staging, mas permanecem sem assinatura Developer ID nem notarização. Portanto, o runtime é funcional sem dependências instaladas pelo usuário, porém o macOS pode exibir um aviso do Gatekeeper até que uma identidade Developer ID e a notarização da Apple sejam configuradas. O Windows também pode exibir um aviso do SmartScreen. Baixe somente pela GitHub Release oficial e confira o arquivo `.sha256` correspondente antes de abrir o download.
 
 Para verificar um checksum no macOS, execute `shasum -a 256 -c arquivo.sha256`. No Windows, execute `Get-FileHash .\arquivo.exe -Algorithm SHA256` e compare o valor com o conteúdo de `arquivo.exe.sha256`.
 

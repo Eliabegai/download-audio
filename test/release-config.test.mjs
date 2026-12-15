@@ -126,6 +126,25 @@ test("Windows portable preparation invokes PowerShell with spawnSync", async () 
   assert.doesNotMatch(prepareBundle, /import \{ spawnSync \} from "node:child_process";[\s\S]*import \{ spawnSync \}/);
 });
 
+test("macOS runtime preparation bundles pinned architecture-specific dependencies", async () => {
+  const prepareBundle = await read("scripts/prepare-bundle.mjs");
+  const prepareMacos = await read("scripts/prepare-macos-bundle.mjs");
+  const workflow = await read(".github/workflows/release.yml");
+
+  assert.match(prepareBundle, /prepare-macos-bundle\.mjs/);
+  assert.match(prepareMacos, /aarch64-apple-darwin/);
+  assert.match(prepareMacos, /x86_64-apple-darwin/);
+  assert.match(prepareMacos, /createHash\(["']sha256["']\)/);
+  assert.match(prepareMacos, /tauri_bridge\.py/);
+  assert.match(prepareMacos, /--require-hashes/);
+  assert.match(prepareMacos, /ffmpeg/);
+  assert.match(prepareMacos, /node/);
+  assert.match(workflow, /Prepare macOS bundled runtime[\s\S]*?node scripts\/prepare-bundle\.mjs/);
+  assert.match(workflow, /Verify macOS bundled runtime contents[\s\S]*?tauri_bridge\.py/);
+  assert.match(workflow, /PYTHONNOUSERSITE=1/);
+  assert.match(workflow, /test -f "\$runtime\/\.runtime-pins"/);
+});
+
 test("macOS bundles have a tracked Tauri resource directory", async () => {
   const resource = await read("apps/desktop/src-tauri/resources/README.md");
 
@@ -135,7 +154,7 @@ test("macOS bundles have a tracked Tauri resource directory", async () => {
 test("macOS bundles receive an outer ad-hoc signature before staging", async () => {
   const config = JSON.parse(await read("apps/desktop/src-tauri/tauri.conf.json"));
   const workflow = await read(".github/workflows/release.yml");
-  const signatureVerification = workflow.indexOf("- name: Verify macOS app bundle signature");
+  const signatureVerification = workflow.indexOf("- name: Verify macOS bundled runtime contents and app bundle signature");
   const artifactStaging = workflow.indexOf("- name: Stage macOS artifact and checksum");
 
   assert.equal(config.bundle.macOS.signingIdentity, "-");
@@ -168,6 +187,7 @@ test("documentation explains the remediated toolchain and release flow", async (
   assert.match(readme, /Downloader-Pro-macos-arm64\.dmg/);
   assert.match(readme, /Downloader-Pro-macos-x64\.dmg/);
   assert.match(readme, /Downloader-Pro-windows-x64\.exe/);
+  assert.match(readme, /tauri_bridge\.py/);
   assert.match(readme, /\.sha256/);
   assert.match(readme, /shasum -a 256 -c/);
   assert.match(readme, /Get-FileHash/);
