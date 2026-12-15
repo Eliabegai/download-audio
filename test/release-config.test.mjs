@@ -404,3 +404,22 @@ test("Rust toolchain policy is committed and agrees with release metadata", asyn
   assert.match(toolchain, /x86_64-pc-windows-msvc/);
   assert.match(cargo, /^rust-version = "1\.88"$/m);
 });
+
+test("Orbit Save native icons derive reproducibly from the canonical SVG", async () => {
+  const source = await read("apps/desktop/public/orbit-save.svg");
+  const generator = await read("scripts/generate-orbit-save-icons.mjs");
+  const manifest = JSON.parse(await read("package.json"));
+  const config = JSON.parse(await read("apps/desktop/src-tauri/tauri.conf.json"));
+  const workflow = await read(".github/workflows/ci.yml");
+
+  assert.doesNotMatch(source, /<text[\s>]/i);
+  assert.match(source, /viewBox="0 0 1024 1024"/);
+  assert.match(generator, /node_modules\/\.bin\/tauri/);
+  assert.match(generator, /--check/);
+  assert.equal(manifest.scripts["icons:generate"], "node scripts/generate-orbit-save-icons.mjs");
+  assert.equal(manifest.scripts["icons:verify"], "node scripts/generate-orbit-save-icons.mjs --check");
+  for (const icon of config.bundle.icon) {
+    await read(`apps/desktop/src-tauri/${icon}`);
+  }
+  assert.match(workflow, /npm ci[\s\S]*?npm run icons:verify[\s\S]*?npm run build --prefix apps\/desktop/);
+});

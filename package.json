@@ -8,6 +8,8 @@
     "tauri:dev": "npm run tauri:dev --prefix apps/desktop",
     "tauri:build": "node scripts/prepare-bundle.mjs && npm run tauri:build --prefix apps/desktop && node scripts/attach-portable.mjs",
     "desktop:install": "npm install --prefix apps/desktop",
-    "test:release-config": "node --test test/release-config.test.mjs"
+    "test:release-config": "node --test test/release-config.test.mjs",
+    "icons:generate": "node scripts/generate-orbit-save-icons.mjs",
+    "icons:verify": "node scripts/generate-orbit-save-icons.mjs --check"
   }
 }
