@@ -55,7 +55,7 @@ jobs:
         if: matrix.portable
         run: node scripts/prepare-bundle.mjs
       - name: Build native Tauri bundle
-        run: npm run tauri --prefix apps/desktop -- build --target ${{ matrix.target }}
+        run: npm run tauri --prefix apps/desktop -- build --target ${{ matrix.target }} -- --locked
       - name: Attach Windows portable runtime
         if: matrix.portable
         env:
@@ -81,7 +81,7 @@ jobs:
           $asset = "Downloader-Pro-${{ matrix.asset }}.exe"
           Copy-Item $source "release/$asset"
           $hash = (Get-FileHash -Algorithm SHA256 "release/$asset").Hash.ToLower()
-          "$hash *$asset" | Set-Content -NoNewline "release/$asset.sha256"
+          "$hash  $asset" | Set-Content "release/$asset.sha256"
       - uses: actions/upload-artifact@v5
         with:
           name: downloader-pro-${{ matrix.asset }}

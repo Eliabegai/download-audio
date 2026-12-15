@@ -9,7 +9,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: create-release-main
@@ -122,6 +122,8 @@ jobs:
     needs: preflight-native-builds
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/download-artifact@v5
         with:
@@ -130,23 +132,7 @@ jobs:
           merge-multiple: true
       - name: Verify complete artifact set and checksums
         shell: bash
-        run: |
-          set -euo pipefail
-          expected=(
-            Downloader-Pro-macos-arm64.dmg Downloader-Pro-macos-arm64.dmg.sha256
-            Downloader-Pro-macos-x64.dmg Downloader-Pro-macos-x64.dmg.sha256
-            Downloader-Pro-windows-x64.exe Downloader-Pro-windows-x64.exe.sha256
-          )
-          test "$(find release -maxdepth 1 -type f | wc -l | tr -d ' ')" = "${#expected[@]}"
-          for asset in Downloader-Pro-macos-arm64.dmg Downloader-Pro-macos-x64.dmg Downloader-Pro-windows-x64.exe; do
-            manifest="$asset.sha256"
-            test -f "release/$asset"
-            test -f "release/$manifest"
-            expected_hash="$(awk '{print $1}' "release/$manifest")"
-            actual="$(shasum -a 256 "release/$asset" | awk '{print $1}')"
-            test "$actual" = "$expected_hash"
-            grep -Eq "^[0-9a-f]{64} +\\*?${asset}$" "release/$manifest"
-          done
+        run: scripts/verify-release-artifacts.sh release
 
   create-release:
     name: Atomically promote and tag release
@@ -194,27 +180,12 @@ jobs:
           merge-multiple: true
       - name: Verify complete artifact set and checksums
         shell: bash
-        run: |
-          set -euo pipefail
-          expected=(
-            Downloader-Pro-macos-arm64.dmg Downloader-Pro-macos-arm64.dmg.sha256
-            Downloader-Pro-macos-x64.dmg Downloader-Pro-macos-x64.dmg.sha256
-            Downloader-Pro-windows-x64.exe Downloader-Pro-windows-x64.exe.sha256
-          )
-          test "$(find release -maxdepth 1 -type f | wc -l | tr -d ' ')" = "${#expected[@]}"
-          for asset in Downloader-Pro-macos-arm64.dmg Downloader-Pro-macos-x64.dmg Downloader-Pro-windows-x64.exe; do
-            manifest="$asset.sha256"
-            test -f "release/$asset"
-            test -f "release/$manifest"
-            expected_hash="$(awk '{print $1}' "release/$manifest")"
-            actual="$(shasum -a 256 "release/$asset" | awk '{print $1}')"
-            test "$actual" = "$expected_hash"
-            grep -Eq "^[0-9a-f]{64} +\\*?${asset}$" "release/$manifest"
-          done
-      - name: Publish unsigned release
+        run: scripts/verify-release-artifacts.sh release
+      - name: Upload unsigned release draft
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ inputs.version }}
+          draft: true
           generate_release_notes: true
           body: |
             Builds unsigned para macOS Apple Silicon, macOS Intel e Windows x64.
@@ -222,16 +193,39 @@ jobs:
             Confira os arquivos `.sha256` antes de abrir o download. No macOS, o Gatekeeper pode mostrar um aviso; no Windows, o SmartScreen pode mostrar um aviso. Não há assinatura nem notarização nesta versão.
           files: release/*
           fail_on_unmatched_files: true
+      - name: Verify uploaded draft artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir uploaded-release
+          gh release download "v${VERSION}" --dir uploaded-release --pattern "Downloader-Pro-*"
+          scripts/verify-release-artifacts.sh uploaded-release
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release edit "v${VERSION}" --draft=false
 
   cleanup-release-candidate:
     needs: [prepare-release-candidate, publish-release]
-    if: success()
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-release-candidate.outputs.candidate_ref }}
+          persist-credentials: false
       - name: Remove promoted candidate branch
+        shell: bash
         env:
           CANDIDATE_REF: ${{ needs.prepare-release-candidate.outputs.candidate_ref }}
-          PUSH_REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
-        run: git push "$PUSH_REMOTE" --delete "$CANDIDATE_REF"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config --get remote.origin.url
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git push origin --delete "$CANDIDATE_REF"

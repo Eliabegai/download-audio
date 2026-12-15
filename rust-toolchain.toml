@@ -1,0 +1,8 @@
+[toolchain]
+channel = "1.88"
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+]
+profile = "minimal"
