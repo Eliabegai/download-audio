@@ -89,3 +89,29 @@ Use `System.Security.Cryptography.SHA256.Create()` with `System.IO.File.OpenRead
 Run: `npm run test:release-config`
 
 Expected: all 16 tests pass.
+
+### Task 3: Make verifier scripts available in artifact jobs
+
+**Files:**
+- Modify: `test/release-config.test.mjs:267-304`
+- Modify: `.github/workflows/create-release.yml:121-188`
+
+- [x] **Step 1: Add failing checkout assertions**
+
+Require both artifact-verification jobs to depend on `prepare-release-candidate`, check out its `release_sha` without persisted credentials, and perform checkout before downloading artifacts.
+
+- [x] **Step 2: Verify the regression tests fail**
+
+Run: `npm run test:release-config`
+
+Expected: FAIL because neither job checks out the repository.
+
+- [x] **Step 3: Check out the immutable candidate**
+
+Add `actions/checkout@v5` with `ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}` and `persist-credentials: false` to `verify-release-artifacts` and `publish-release`.
+
+- [x] **Step 4: Verify the release configuration**
+
+Run: `npm run test:release-config`
+
+Expected: all 17 tests pass.

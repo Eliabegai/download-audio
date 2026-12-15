@@ -19,3 +19,7 @@ Run the release-configuration test suite, the repository test suite, and availab
 ## Follow-up: runner-independent hashing
 
 The release preflight executes the script through the Node wrapper, where `Get-FileHash` is unavailable even though the guardrail job exposes that cmdlet. Use a streaming SHA-256 helper built on `System.Security.Cryptography.SHA256` and `System.IO.File.OpenRead` for both cached downloads and the requirements lock. This keeps Windows PowerShell 5.1 compatibility, works in PowerShell 7, avoids loading large runtime archives into memory, and preserves every pinned hash check.
+
+## Follow-up: verifier script availability
+
+Artifact verification jobs start with an empty workspace. Both `verify-release-artifacts` and `publish-release` must check out the immutable candidate SHA before invoking `scripts/verify-release-artifacts.sh`. The checkout must disable persisted credentials and precede artifact download and verification.

@@ -119,12 +119,16 @@ jobs:
       source_ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
 
   verify-release-artifacts:
-    needs: preflight-native-builds
+    needs: [prepare-release-candidate, preflight-native-builds]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@v5
         with:
           pattern: downloader-pro-*
@@ -167,12 +171,16 @@ jobs:
           git push --atomic "$PUSH_REMOTE" HEAD:refs/heads/main "refs/tags/v${VERSION}"
 
   publish-release:
-    needs: [preflight-native-builds, create-release]
+    needs: [prepare-release-candidate, preflight-native-builds, create-release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@v5
         with:
           pattern: downloader-pro-*

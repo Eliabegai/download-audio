@@ -264,6 +264,26 @@ test("release creator validates the versioned candidate with all native builds b
   assert.match(workflow, /create-release:[\s\S]*?test "\$\(git rev-parse HEAD\^\)" = "\$SOURCE_SHA"[\s\S]*?test "\$\(git rev-parse origin\/main\)" = "\$SOURCE_SHA"/);
 });
 
+test("artifact verification jobs checkout the immutable candidate scripts", async () => {
+  const workflow = await read(".github/workflows/create-release.yml");
+  const verifyJob = workflow.slice(
+    workflow.indexOf("  verify-release-artifacts:"),
+    workflow.indexOf("  create-release:"),
+  );
+  const publishJob = workflow.slice(
+    workflow.indexOf("  publish-release:"),
+    workflow.indexOf("  cleanup-release-candidate:"),
+  );
+  const candidateCheckout = /actions\/checkout@v5[\s\S]*?ref: \$\{\{ needs\.prepare-release-candidate\.outputs\.release_sha \}\}[\s\S]*?persist-credentials: false/;
+
+  assert.match(verifyJob, /needs: \[prepare-release-candidate, preflight-native-builds\]/);
+  assert.match(publishJob, /needs: \[prepare-release-candidate, preflight-native-builds, create-release\]/);
+  assert.match(verifyJob, candidateCheckout);
+  assert.match(publishJob, candidateCheckout);
+  assert.match(verifyJob, /actions\/checkout@v5[\s\S]*?actions\/download-artifact@v5[\s\S]*?scripts\/verify-release-artifacts\.sh release/);
+  assert.match(publishJob, /actions\/checkout@v5[\s\S]*?actions\/download-artifact@v5[\s\S]*?scripts\/verify-release-artifacts\.sh release/);
+});
+
 test("release creator is manually dispatched and creates an annotated version tag", async () => {
   const workflow = await read(".github/workflows/create-release.yml");
   assert.match(workflow, /workflow_dispatch:/);
@@ -276,7 +296,7 @@ test("release creator is manually dispatched and creates an annotated version ta
   assert.match(workflow, /git add apps\/desktop\/package\.json apps\/desktop\/package-lock\.json apps\/desktop\/src-tauri\/tauri\.conf\.json apps\/desktop\/src-tauri\/Cargo\.toml apps\/desktop\/src-tauri\/Cargo\.lock/);
   assert.match(workflow, /git push --atomic "\$PUSH_REMOTE" HEAD:refs\/heads\/main "refs\/tags\/v\$\{VERSION\}"/);
   assert.match(workflow, /concurrency:/);
-  assert.match(workflow, /publish-release:\s*\n\s*needs: \[preflight-native-builds, create-release\]/);
+  assert.match(workflow, /publish-release:\s*\n\s*needs: \[prepare-release-candidate, preflight-native-builds, create-release\]/);
   assert.match(workflow, /uses: softprops\/action-gh-release@v2/);
   assert.match(workflow, /^permissions:\s*\n\s*contents: read$/m);
   assert.match(workflow, /cleanup-release-candidate:[\s\S]*?actions\/checkout@v5[\s\S]*?git config --get remote\.origin\.url[\s\S]*?git push origin --delete/);
