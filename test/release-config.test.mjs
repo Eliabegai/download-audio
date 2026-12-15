@@ -83,6 +83,10 @@ test("Windows portable preparation pins and verifies downloaded runtime inputs",
   assert.match(prepareScript, /--require-hashes -r \$RequirementsLock/);
   assert.match(requirementsLock, /^#    uv pip compile --python 3\.12 --python-platform windows --generate-hashes --output-file requirements\.windows\.lock requirements\.txt$/m);
   assert.match(prepareScript, /pip-24\.3\.1-py3-none-any\.whl/);
+  assert.match(
+    prepareScript,
+    /\$pipWheel = Join-Path \$Cache "pip-24\.3\.1-py3-none-any\.whl"/,
+  );
   assert.doesNotMatch(prepareScript, /bootstrap\.pypa\.io/);
   assert.match(prepareScript, /python-3\.12\.10-embed-amd64\.zip/);
   assert.match(prepareScript, /4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3/);

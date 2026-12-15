@@ -86,7 +86,7 @@ Set-Content -Path $Pth.FullName -Value $pthLines -Encoding ascii
 
 $NeedsPip = (Read-Stamp $Stamp) -ne $StampHash
 if ($NeedsPip) {
-    $pipWheel = Join-Path $Cache "pip-24.3.1-$PipWheelHash.whl"
+    $pipWheel = Join-Path $Cache "pip-24.3.1-py3-none-any.whl"
     Get-File $PipWheelUrl $pipWheel $PipWheelHash
     Write-Host "Instalando pip e dependências"
     $env:PIP_BOOTSTRAP_WHEEL = $pipWheel
