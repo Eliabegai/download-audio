@@ -143,3 +143,29 @@ Update regression assertions to require `actions/upload-artifact@v7` and `action
 Update both workflows and run `npm run test:release-config`.
 
 Expected: all 17 tests pass.
+
+### Task 5: Configure the annotated tag identity
+
+**Files:**
+- Modify: `test/release-config.test.mjs:287-304`
+- Modify: `.github/workflows/create-release.yml:166-172`
+
+- [x] **Step 1: Add a failing tagger identity test**
+
+Slice the promotion job and require the official GitHub Actions bot name and noreply email to appear before the annotated tag command.
+
+- [x] **Step 2: Verify the regression test fails**
+
+Run: `npm run test:release-config`
+
+Expected: FAIL because the promotion runner has no Git identity configuration.
+
+- [x] **Step 3: Configure the tagger identity**
+
+Add `git config user.name "github-actions[bot]"` and `git config user.email "41898282+github-actions[bot]@users.noreply.github.com"` immediately before `git tag -a`.
+
+- [x] **Step 4: Verify the release configuration**
+
+Run: `npm run test:release-config`
+
+Expected: all 18 tests pass.

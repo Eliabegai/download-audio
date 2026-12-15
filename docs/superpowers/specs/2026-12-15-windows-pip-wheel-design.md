@@ -27,3 +27,7 @@ Artifact verification jobs start with an empty workspace. Both `verify-release-a
 ## Follow-up: cross-platform checksum manifests
 
 PowerShell writes the Windows checksum manifest with CRLF. Bash command substitution removes the newline but preserves the trailing carriage return, so the literal asset-name comparison fails. Remove one trailing `\r` before parsing while retaining exact hash and filename checks. Cover the behavior with a real CRLF fixture. Upgrade artifact upload and download actions to their Node 24 majors to remove the deprecation warnings.
+
+## Follow-up: annotated tag identity
+
+Each GitHub Actions job starts with a fresh Git configuration. The identity configured while creating the candidate commit is unavailable in the later promotion job, but an annotated tag requires a tagger identity. Configure the official `github-actions[bot]` name and noreply address immediately before creating the release tag.

@@ -284,6 +284,22 @@ test("artifact verification jobs checkout the immutable candidate scripts", asyn
   assert.match(publishJob, /actions\/checkout@v5[\s\S]*?actions\/download-artifact@v8[\s\S]*?scripts\/verify-release-artifacts\.sh release/);
 });
 
+test("release promotion configures the annotated tag identity", async () => {
+  const workflow = await read(".github/workflows/create-release.yml");
+  const createJob = workflow.slice(
+    workflow.indexOf("  create-release:"),
+    workflow.indexOf("  publish-release:"),
+  );
+  const nameConfig = 'git config user.name "github-actions[bot]"';
+  const emailConfig = 'git config user.email "41898282+github-actions[bot]@users.noreply.github.com"';
+  const tagCommand = 'git tag -a "v${VERSION}" -m "Release v${VERSION}"';
+
+  assert.ok(createJob.indexOf(nameConfig) >= 0);
+  assert.ok(createJob.indexOf(emailConfig) >= 0);
+  assert.ok(createJob.indexOf(nameConfig) < createJob.indexOf(tagCommand));
+  assert.ok(createJob.indexOf(emailConfig) < createJob.indexOf(tagCommand));
+});
+
 test("release creator is manually dispatched and creates an annotated version tag", async () => {
   const workflow = await read(".github/workflows/create-release.yml");
   assert.match(workflow, /workflow_dispatch:/);
