@@ -31,6 +31,5 @@ apps/desktop/src/**/*.d.ts
 
 .cursor
 
-# Local agent workflow state and worktrees
-/.agents/
-/.worktrees/
+.agents/*
+.worktrees/*
