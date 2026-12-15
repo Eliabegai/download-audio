@@ -94,6 +94,10 @@ jobs:
         with:
           ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
       - name: Install Linux Tauri build dependencies
         run: |
           sudo apt-get update
@@ -134,8 +138,15 @@ jobs:
             Downloader-Pro-windows-x64.exe Downloader-Pro-windows-x64.exe.sha256
           )
           test "$(find release -maxdepth 1 -type f | wc -l | tr -d ' ')" = "${#expected[@]}"
-          for asset in "${expected[@]}"; do test -f "release/$asset"; done
-          (cd release && shasum -a 256 -c -- ./*.sha256)
+          for asset in Downloader-Pro-macos-arm64.dmg Downloader-Pro-macos-x64.dmg Downloader-Pro-windows-x64.exe; do
+            manifest="$asset.sha256"
+            test -f "release/$asset"
+            test -f "release/$manifest"
+            expected="$(awk '{print $1}' "release/$manifest")"
+            actual="$(shasum -a 256 "release/$asset" | awk '{print $1}')"
+            test "$actual" = "$expected"
+            grep -Eq "^[0-9a-f]{64} +\\*?${asset}$" "release/$manifest"
+          done
 
   create-release:
     name: Atomically promote and tag release
@@ -191,8 +202,15 @@ jobs:
             Downloader-Pro-windows-x64.exe Downloader-Pro-windows-x64.exe.sha256
           )
           test "$(find release -maxdepth 1 -type f | wc -l | tr -d ' ')" = "${#expected[@]}"
-          for asset in "${expected[@]}"; do test -f "release/$asset"; done
-          (cd release && shasum -a 256 -c -- ./*.sha256)
+          for asset in Downloader-Pro-macos-arm64.dmg Downloader-Pro-macos-x64.dmg Downloader-Pro-windows-x64.exe; do
+            manifest="$asset.sha256"
+            test -f "release/$asset"
+            test -f "release/$manifest"
+            expected="$(awk '{print $1}' "release/$manifest")"
+            actual="$(shasum -a 256 "release/$asset" | awk '{print $1}')"
+            test "$actual" = "$expected"
+            grep -Eq "^[0-9a-f]{64} +\\*?${asset}$" "release/$manifest"
+          done
       - name: Publish unsigned release
         uses: softprops/action-gh-release@v2
         with:
