@@ -49,12 +49,43 @@ struct SearchItem {
     thumbnail: String,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InspectedFormat {
+    id: String,
+    container: String,
+    audio_codec: Option<String>,
+    video_codec: Option<String>,
+    bitrate: Option<f64>,
+    width: Option<u32>,
+    height: Option<u32>,
+    fps: Option<f64>,
+    language: Option<String>,
+    filesize: Option<u64>,
+    filesize_estimate: Option<u64>,
+    requires_merge: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InspectedMedia {
+    url: String,
+    title: String,
+    thumbnail: String,
+    channel: String,
+    duration: Option<f64>,
+    kind: String,
+    audio_options: Vec<InspectedFormat>,
+    video_options: Vec<InspectedFormat>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DownloadRequest {
     input: String,
     mode: String,
-    profile_id: String,
+    profile_id: Option<String>,
+    selected_format_id: Option<String>,
     output_path: Option<String>,
 }
 
@@ -563,6 +594,22 @@ fn search_youtube(query: String, limit: usize) -> Result<Vec<SearchItem>, String
 }
 
 #[tauri::command]
+fn inspect_media(url: String) -> Result<InspectedMedia, String> {
+    let root = project_root();
+    let mut payload = json!({ "url": url.trim() });
+    if let Some(c) = cookies_path(&root) {
+        payload
+            .as_object_mut()
+            .unwrap()
+            .insert("cookiesPath".into(), json!(c));
+    }
+
+    let raw = run_python_json("inspect", payload)?;
+    serde_json::from_str::<InspectedMedia>(&raw)
+        .map_err(|e| format!("Resposta inválida: {} — {}", e, raw))
+}
+
+#[tauri::command]
 async fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Result<(), String> {
     if request.input.trim().is_empty() {
         return Err("Input vazio".into());
@@ -570,8 +617,14 @@ async fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Resu
     if request.mode.trim().is_empty() {
         return Err("Modo vazio".into());
     }
-    if request.profile_id.trim().is_empty() {
-        return Err("Profile vazio".into());
+    let profile_id = request.profile_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    let selected_format_id = request
+        .selected_format_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if profile_id.is_none() && selected_format_id.is_none() {
+        return Err("Profile ou formato selecionado vazio".into());
     }
 
     let root = project_root();
@@ -585,9 +638,14 @@ async fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Resu
     let mut payload = json!({
         "input": request.input.trim(),
         "mode": request.mode.trim().to_lowercase(),
-        "profileId": request.profile_id.trim(),
     });
     let obj = payload.as_object_mut().unwrap();
+    if let Some(profile_id) = profile_id {
+        obj.insert("profileId".into(), json!(profile_id));
+    }
+    if let Some(selected_format_id) = selected_format_id {
+        obj.insert("formatId".into(), json!(selected_format_id));
+    }
     if let Some(ref p) = request.output_path {
         if !p.trim().is_empty() {
             obj.insert("outputPath".into(), json!(p.trim()));
@@ -696,6 +754,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             preview_url,
             search_youtube,
+            inspect_media,
             start_download,
             pick_output_folder
         ])

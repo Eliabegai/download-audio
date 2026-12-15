@@ -111,6 +111,45 @@ def _download_with_fallback(url_download, ydl_opts):
         raise last_error
 
 
+def _download_selected_format(url_download, ydl_opts):
+    """Retry player clients without replacing a validated selected format."""
+    attempts = [ydl_opts]
+    attempts.extend(
+        _with_player_clients(ydl_opts, clients) for clients in _FALLBACK_PLAYER_CLIENTS
+    )
+
+    notify = _uses_bridge_hooks(ydl_opts)
+    last_error = None
+    for index, opts in enumerate(attempts):
+        if notify and index > 0:
+            emit_progress({
+                "kind": "retrying",
+                "title": url_download,
+                "attempt": index + 1,
+            })
+        finished = []
+        opts = dict(opts)
+        opts["progress_hooks"] = list(opts.get("progress_hooks") or []) + [
+            lambda d: finished.append(1) if d.get("status") == "finished" else None
+        ]
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([url_download])
+            if opts.get("ignoreerrors") and not finished:
+                raise DownloadError(
+                    "Nenhum item foi baixado. O YouTube pode ter mudado; "
+                    "atualize o yt-dlp: python -m pip install -U --pre \"yt-dlp[default]\" yt-dlp-ejs"
+                )
+            return
+        except DownloadError as exc:
+            last_error = exc
+            if not _is_retryable_download_error(exc):
+                raise
+
+    if last_error:
+        raise last_error
+
+
 def _base_opts(target_folder, profile, path_cookies, noplaylist=True, progress_hooks=None):
     hooks = progress_hooks if progress_hooks is not None else [status_downloading]
     # Keep filename shorter/stable to avoid filesystem rename failures.
@@ -142,6 +181,39 @@ def _base_opts(target_folder, profile, path_cookies, noplaylist=True, progress_h
         opts['merge_output_format'] = profile.merge_output_format
 
     return opts
+
+
+def downloadSelectedFormat(url_download, output_path, path_cookies, selector, mode, progress_hooks=None):
+    """Download a bridge-validated selector without profile fallback substitution."""
+    reset_and_set_total(1)
+    output_group = "audios" if mode == "audio" else "video"
+    target_folder = os.path.join(output_path, output_group)
+    os.makedirs(target_folder, exist_ok=True)
+
+    hooks = progress_hooks if progress_hooks is not None else [status_downloading]
+    file_template = '%(title).140B [%(id)s].%(ext)s'
+    ydl_opts = {
+        "format": selector,
+        "outtmpl": os.path.join(target_folder, file_template),
+        "noplaylist": True,
+        "progress_hooks": hooks,
+        "nooverwrites": True,
+        "windowsfilenames": True,
+        "trim_file_name": 140,
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "verbose": False,
+    }
+    ydl_opts.update(youtube_compat_opts(path_cookies))
+
+    ffmpeg_loc = ffmpeg_location_for_ydl()
+    if ffmpeg_loc:
+        ydl_opts["ffmpeg_location"] = ffmpeg_loc
+
+    _download_selected_format(url_download, ydl_opts)
+    return target_folder
+
 
 def downloadAudio(url_download, output_path, path_cookies=None, profile_id='audio_mp3', progress_hooks=None):
 

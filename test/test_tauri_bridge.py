@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import tauri_bridge
+
+
+DIRECT_URL = "https://www.youtube.com/watch?v=example123"
+
+
+class FakeYoutubeDL:
+    info = {}
+    calls = []
+
+    def __init__(self, opts):
+        self.opts = opts
+        self.__class__.calls.append(opts)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def extract_info(self, _url, download=False):
+        return self.__class__.info
+
+
+def fake_yt_dlp(info):
+    FakeYoutubeDL.info = info
+    FakeYoutubeDL.calls = []
+    return types.SimpleNamespace(YoutubeDL=FakeYoutubeDL)
+
+
+def fake_downloader():
+    return types.SimpleNamespace(
+        downloadAudio=Mock(),
+        downloadVideo=Mock(),
+        downloadPlaylist=Mock(),
+        downloadSelectedFormat=Mock(),
+    )
+
+
+MEDIA_INFO = {
+    "id": "example123",
+    "webpage_url": DIRECT_URL,
+    "title": "Example track",
+    "thumbnail": "https://img.example/cover.jpg",
+    "channel": "Example channel",
+    "duration": 241,
+    "formats": [
+        {
+            "format_id": "251",
+            "ext": "webm",
+            "acodec": "opus",
+            "vcodec": "none",
+            "abr": 160,
+            "filesize": 5_000_000,
+        },
+        {
+            "format_id": "140",
+            "ext": "m4a",
+            "acodec": "mp4a.40.2",
+            "vcodec": "none",
+            "abr": 128,
+            "filesize_approx": 4_000_000,
+        },
+        {
+            "format_id": "18",
+            "ext": "mp4",
+            "acodec": "mp4a.40.2",
+            "vcodec": "avc1.42001E",
+            "height": 360,
+            "width": 640,
+            "fps": 30,
+            "filesize": 10_000_000,
+        },
+        {
+            "format_id": "137",
+            "ext": "mp4",
+            "acodec": "none",
+            "vcodec": "avc1.640028",
+            "height": 1080,
+            "width": 1920,
+            "fps": 30,
+            "filesize_approx": 30_000_000,
+        },
+    ],
+}
+
+
+class TauriBridgeTests(unittest.TestCase):
+    def test_inspect_normalizes_metadata_and_trusted_options(self):
+        with patch.dict(sys.modules, {"yt_dlp": fake_yt_dlp(MEDIA_INFO)}):
+            media = tauri_bridge.cmd_inspect({"url": DIRECT_URL})
+
+        self.assertEqual(media["url"], DIRECT_URL)
+        self.assertEqual(media["title"], "Example track")
+        self.assertEqual(media["channel"], "Example channel")
+        self.assertEqual(media["duration"], 241)
+        self.assertEqual(media["kind"], "video")
+        self.assertEqual([option["id"] for option in media["audioOptions"]], ["audio:251", "audio:140"])
+        self.assertEqual([option["id"] for option in media["videoOptions"]], ["video:137", "video:18"])
+        self.assertTrue(media["videoOptions"][0]["requiresMerge"])
+        self.assertNotIn("selector", media["videoOptions"][0])
+
+    def test_selected_video_uses_a_backend_created_merge_selector(self):
+        downloads = fake_downloader()
+        with patch.dict(
+            sys.modules,
+            {"yt_dlp": fake_yt_dlp(MEDIA_INFO), "functions_download": downloads},
+        ), patch.object(tauri_bridge, "_emit_progress"):
+            tauri_bridge.cmd_download(
+                {"input": DIRECT_URL, "mode": "video", "formatId": "video:137"}
+            )
+
+        self.assertEqual(downloads.downloadSelectedFormat.call_args.args[3], "137+251")
+
+    def test_selected_format_must_exist_in_fresh_inspection(self):
+        downloads = fake_downloader()
+        with patch.dict(
+            sys.modules,
+            {"yt_dlp": fake_yt_dlp(MEDIA_INFO), "functions_download": downloads},
+        ), patch.object(tauri_bridge, "_emit_progress"):
+            with self.assertRaisesRegex(ValueError, "formatId inválido"):
+                tauri_bridge.cmd_download(
+                    {
+                        "input": DIRECT_URL,
+                        "mode": "video",
+                        "formatId": "video:999",
+                    }
+                )
+        downloads.downloadSelectedFormat.assert_not_called()
+
+    def test_missing_selected_format_is_rejected_before_download(self):
+        with self.assertRaisesRegex(ValueError, "profileId vazio"):
+            tauri_bridge.cmd_download({"input": DIRECT_URL, "mode": "audio"})
+
+    def test_legacy_profile_download_stays_available(self):
+        downloads = fake_downloader()
+        with patch.dict(
+            sys.modules,
+            {"yt_dlp": fake_yt_dlp(MEDIA_INFO), "functions_download": downloads},
+        ), patch.object(tauri_bridge, "_emit_progress"):
+            tauri_bridge.cmd_download(
+                {"input": DIRECT_URL, "mode": "audio", "profileId": "audio_mp3"}
+            )
+
+        downloads.downloadAudio.assert_called_once()
+        self.assertEqual(downloads.downloadAudio.call_args.args[3], "audio_mp3")
+
+    def test_title_input_is_rejected_for_downloads(self):
+        with self.assertRaisesRegex(ValueError, "URL"):
+            tauri_bridge.cmd_download(
+                {"input": "a song title", "mode": "audio", "profileId": "audio_mp3"}
+            )
+
+    def test_playlist_requires_a_url(self):
+        with self.assertRaisesRegex(ValueError, "playlist, informe a URL"):
+            tauri_bridge.cmd_download(
+                {"input": "a playlist title", "mode": "playlist", "profileId": "audio_mp3"}
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

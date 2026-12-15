@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from urllib.parse import urlparse
 
 # O Python embutido usa python._pth e não coloca a pasta do script no sys.path.
 _SRC_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -37,7 +38,17 @@ def _looks_like_youtube_url(text: str) -> bool:
 
 
 def _is_direct_url(text: str) -> bool:
-    return _looks_like_youtube_url(text) or text.lower().startswith(("http://", "https://"))
+    parsed = urlparse(text.strip())
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+
+
+def _is_direct_youtube_url(text: str) -> bool:
+    parsed = urlparse(text.strip())
+    host = (parsed.hostname or "").lower()
+    return (
+        parsed.scheme in ("http", "https")
+        and (host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com"))
+    )
 
 
 def _watch_url(info: dict | None) -> str | None:
@@ -91,6 +102,153 @@ def _default_output_path() -> str:
 
 def _emit_progress(payload: dict) -> None:
     emit_progress(payload)
+
+
+_MAX_FORMAT_OPTIONS = 12
+
+
+def _inspect_info(url: str, cookies: str | None) -> dict:
+    if not _is_direct_youtube_url(url):
+        raise ValueError("Informe uma URL direta do YouTube")
+
+    _ensure_import_path()
+    import yt_dlp  # noqa: PLC0415
+
+    opts: dict = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "ignoreerrors": True,
+        "noplaylist": True,
+    }
+    opts.update(youtube_compat_opts(cookies))
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=False)
+    if not info:
+        raise RuntimeError("Não foi possível obter informações do vídeo")
+    return info
+
+
+def _thumbnail(info: dict) -> str:
+    thumb = info.get("thumbnail") or ""
+    thumbnails = info.get("thumbnails") or []
+    if not thumb and thumbnails:
+        thumb = thumbnails[-1].get("url") or thumbnails[0].get("url") or ""
+    return thumb
+
+
+def _number(value: object) -> int | float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value
+
+
+def _format_option(fmt: dict, kind: str, selector: str, requires_merge: bool) -> dict:
+    option = {
+        "id": f"{kind}:{fmt['format_id']}",
+        "container": str(fmt.get("ext") or ""),
+        "requiresMerge": requires_merge,
+    }
+    for source, target in (
+        ("acodec", "audioCodec"),
+        ("vcodec", "videoCodec"),
+        ("abr", "bitrate"),
+        ("width", "width"),
+        ("height", "height"),
+        ("fps", "fps"),
+        ("language", "language"),
+    ):
+        value = fmt.get(source)
+        if value not in (None, "", "none"):
+            option[target] = value
+    exact_size = _number(fmt.get("filesize"))
+    estimated_size = _number(fmt.get("filesize_approx"))
+    if exact_size is not None:
+        option["filesize"] = exact_size
+    elif estimated_size is not None:
+        option["filesizeEstimate"] = estimated_size
+    option["_selector"] = selector
+    return option
+
+
+def _sort_formats(formats: list[dict], kind: str) -> list[dict]:
+    if kind == "audio":
+        return sorted(
+            formats,
+            key=lambda fmt: (
+                -(float(fmt.get("abr") or 0)),
+                -(float(fmt.get("tbr") or 0)),
+                -(float(fmt.get("filesize") or fmt.get("filesize_approx") or 0)),
+            ),
+        )
+    return sorted(
+        formats,
+        key=lambda fmt: (
+            -(float(fmt.get("height") or 0)),
+            -(float(fmt.get("fps") or 0)),
+            -(float(fmt.get("tbr") or 0)),
+            -(float(fmt.get("filesize") or fmt.get("filesize_approx") or 0)),
+        ),
+    )
+
+
+def _normalized_inspection(info: dict) -> tuple[dict, dict[str, str]]:
+    formats = [
+        fmt for fmt in (info.get("formats") or [])
+        if isinstance(fmt, dict) and isinstance(fmt.get("format_id"), str) and fmt["format_id"]
+    ]
+    audio_formats = _sort_formats(
+        [fmt for fmt in formats if fmt.get("acodec") not in (None, "none") and fmt.get("vcodec") in (None, "none")],
+        "audio",
+    )[:_MAX_FORMAT_OPTIONS]
+    video_formats = _sort_formats(
+        [fmt for fmt in formats if fmt.get("vcodec") not in (None, "none")],
+        "video",
+    )[:_MAX_FORMAT_OPTIONS]
+
+    selectors: dict[str, str] = {}
+    audio_options = []
+    for fmt in audio_formats:
+        option = _format_option(fmt, "audio", fmt["format_id"], False)
+        selectors[option["id"]] = option.pop("_selector")
+        audio_options.append(option)
+
+    merge_audio = audio_formats[0] if audio_formats else None
+    video_options = []
+    for fmt in video_formats:
+        requires_merge = fmt.get("acodec") in (None, "none")
+        if requires_merge and not merge_audio:
+            continue
+        selector = fmt["format_id"]
+        if requires_merge:
+            selector = f"{selector}+{merge_audio['format_id']}"
+        option = _format_option(fmt, "video", selector, requires_merge)
+        selectors[option["id"]] = option.pop("_selector")
+        video_options.append(option)
+
+    has_video = bool(video_options)
+    media = {
+        "url": _watch_url(info) or "",
+        "title": info.get("title") or "Sem título",
+        "thumbnail": _thumbnail(info),
+        "channel": info.get("channel") or info.get("uploader") or "",
+        "duration": _number(info.get("duration")),
+        "kind": "video" if has_video else "audio",
+        "audioOptions": audio_options,
+        "videoOptions": video_options,
+    }
+    return media, selectors
+
+
+def cmd_inspect(data: dict) -> dict:
+    raw_url = (data.get("url") or data.get("input") or "").strip()
+    if not raw_url:
+        raise ValueError("URL vazia")
+    info = _inspect_info(raw_url, _cookies_path(data))
+    media, _ = _normalized_inspection(info)
+    if not media["url"]:
+        media["url"] = raw_url
+    return media
 
 
 def cmd_preview(data: dict) -> dict:
@@ -186,11 +344,13 @@ def cmd_download(data: dict) -> None:
     from functions_download import (  # noqa: PLC0415
         downloadAudio,
         downloadPlaylist,
+        downloadSelectedFormat,
         downloadVideo,
     )
 
     mode = (data.get("mode") or "").strip().lower()
     profile_id = (data.get("profileId") or data.get("profile_id") or "").strip()
+    format_id = (data.get("formatId") or data.get("format_id") or "").strip()
     url_or_term = (data.get("input") or "").strip()
     output_path = (data.get("outputPath") or data.get("output_path") or "").strip()
     cookies_arg = data.get("cookiesPath") or data.get("cookies_path")
@@ -200,19 +360,30 @@ def cmd_download(data: dict) -> None:
         raise ValueError("input vazio")
     if mode not in ("audio", "video", "playlist"):
         raise ValueError(f"mode inválido: {mode}")
-    if not profile_id:
+    if format_id and mode == "playlist":
+        raise ValueError("Playlist não aceita formatId selecionado")
+    if not format_id and not profile_id:
         raise ValueError("profileId vazio")
+    if mode == "playlist" and not _is_direct_url(url_or_term):
+        raise ValueError("Para playlist, informe a URL. Para um nome de música, use Áudio ou Vídeo.")
+    if mode != "playlist" and not _is_direct_url(url_or_term):
+        raise ValueError("Para áudio ou vídeo, informe uma URL.")
+    if format_id and not _is_direct_youtube_url(url_or_term):
+        raise ValueError("Formatos selecionados exigem uma URL direta do YouTube")
 
     target_dir = output_path if output_path else _default_output_path()
     os.makedirs(target_dir, exist_ok=True)
 
-    if mode == "playlist" and not _is_direct_url(url_or_term):
-        raise ValueError("Para playlist, informe a URL. Para um nome de música, use Áudio ou Vídeo.")
-    if mode != "playlist":
-        url_or_term = _resolve_to_video_url(url_or_term, cookies)
-
+    selected_selector = None
     started_title = url_or_term
-    if mode != "playlist":
+    if format_id:
+        info = _inspect_info(url_or_term, cookies)
+        media, selectors = _normalized_inspection(info)
+        selected_selector = selectors.get(format_id)
+        if not selected_selector:
+            raise ValueError("formatId inválido para a mídia atual")
+        started_title = media["title"]
+    elif mode != "playlist":
         info_opts = {
             "quiet": True,
             "no_warnings": True,
@@ -249,7 +420,16 @@ def cmd_download(data: dict) -> None:
 
     hook = [bridge_progress_hook]
 
-    if mode == "audio":
+    if selected_selector:
+        downloadSelectedFormat(
+            url_or_term,
+            target_dir,
+            cookies,
+            selected_selector,
+            mode,
+            progress_hooks=hook,
+        )
+    elif mode == "audio":
         downloadAudio(url_or_term, target_dir, cookies, profile_id, progress_hooks=hook)
     elif mode == "video":
         downloadVideo(url_or_term, target_dir, cookies, profile_id, progress_hooks=hook)
@@ -285,6 +465,10 @@ def main() -> int:
             return 0
         if op == "search":
             result = cmd_search(data)
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
+        if op == "inspect":
+            result = cmd_inspect(data)
             print(json.dumps(result, ensure_ascii=False))
             return 0
         if op == "download":
