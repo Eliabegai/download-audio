@@ -20,6 +20,19 @@ $FfmpegZipHash = "c161229e3f27315f0749fb5e88ecf9f7773c713cf3c62a8228e56e57c75707
 $NodeZipUrl = "https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip"
 $NodeZipHash = "55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217"
 
+function Get-Sha256($Path) {
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    $stream = $null
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        $hash = $sha256.ComputeHash($stream)
+        return [System.BitConverter]::ToString($hash).Replace("-", "").ToLowerInvariant()
+    } finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+        $sha256.Dispose()
+    }
+}
+
 function Get-File($Url, $Destination, $ExpectedHash) {
     for ($attempt = 1; $attempt -le 2; $attempt++) {
         try {
@@ -29,7 +42,7 @@ function Get-File($Url, $Destination, $ExpectedHash) {
                 Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing -Headers $headers -TimeoutSec 900
             }
 
-            $actualHash = (Get-FileHash -Algorithm SHA256 $Destination).Hash.ToLowerInvariant()
+            $actualHash = Get-Sha256 $Destination
             if ($actualHash -eq $ExpectedHash) { return }
         } catch {
             if ($attempt -eq 2) { throw }
@@ -48,7 +61,7 @@ Get-ChildItem (Join-Path $RepoRoot "src") -Filter "*.py" | Copy-Item -Destinatio
 $PythonExe = Join-Path $PythonDir "python.exe"
 $Stamp = Join-Path $PythonDir ".bundle-stamp"
 $RequirementsLock = Join-Path $RepoRoot "requirements.windows.lock"
-$ReqHash = (Get-FileHash -Algorithm SHA256 $RequirementsLock).Hash.ToLowerInvariant()
+$ReqHash = Get-Sha256 $RequirementsLock
 $PinHash = "$PythonZipHash|$PipWheelHash|$FfmpegZipHash|$NodeZipHash"
 $StampHash = "$ReqHash|$PinHash"
 function Read-Stamp($Path) {

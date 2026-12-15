@@ -90,7 +90,10 @@ test("Windows portable preparation pins and verifies downloaded runtime inputs",
   assert.doesNotMatch(prepareScript, /bootstrap\.pypa\.io/);
   assert.match(prepareScript, /python-3\.12\.10-embed-amd64\.zip/);
   assert.match(prepareScript, /4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3/);
-  assert.match(prepareScript, /\$ReqHash = \(Get-FileHash -Algorithm SHA256 \$RequirementsLock\)\.Hash\.ToLowerInvariant\(\)/);
+  assert.match(prepareScript, /function Get-Sha256\(\$Path\)/);
+  assert.match(prepareScript, /\[System\.IO\.File\]::OpenRead\(\$Path\)/);
+  assert.match(prepareScript, /\$ReqHash = Get-Sha256 \$RequirementsLock/);
+  assert.doesNotMatch(prepareScript, /Get-FileHash/);
   assert.match(prepareScript, /Set-StrictMode -Version Latest/);
   assert.match(prepareScript, /\$StampHash = "\$ReqHash\|\$PinHash"/);
   assert.match(prepareScript, /-TimeoutSec 900/);
@@ -98,7 +101,7 @@ test("Windows portable preparation pins and verifies downloaded runtime inputs",
   assert.match(prepareScript, /releases\/download\/autobuild-2026-12-14-12-45/);
   assert.match(prepareScript, /node-v22\.14\.0-win-x64\.zip/);
   assert.match(prepareScript, /55b639295920b219bb2acbcfa00f90393a2789095b7323f79475c9f34795f217/);
-  assert.match(prepareScript, /Get-FileHash -Algorithm SHA256/);
+  assert.match(prepareScript, /\$actualHash = Get-Sha256 \$Destination/);
 });
 
 test("Windows portable preparation creates every tar extraction directory", async () => {

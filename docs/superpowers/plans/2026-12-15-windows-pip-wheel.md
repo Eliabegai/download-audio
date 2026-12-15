@@ -63,3 +63,29 @@ Expected: no output and exit code 0.
 git add scripts/prepare-windows-bundle.ps1 test/release-config.test.mjs docs/superpowers/plans/2026-12-15-windows-pip-wheel.md
 git commit -m "fix(ci): preserve canonical pip wheel name"
 ```
+
+### Task 2: Remove the unavailable hashing cmdlet
+
+**Files:**
+- Modify: `test/release-config.test.mjs:89-102`
+- Modify: `scripts/prepare-windows-bundle.ps1:23-64`
+
+- [x] **Step 1: Require runner-independent SHA-256 hashing**
+
+Assert that the script defines `Get-Sha256`, opens files as streams, uses it for downloads and the requirements lock, and contains no `Get-FileHash` references.
+
+- [x] **Step 2: Verify the regression test fails**
+
+Run: `npm run test:release-config`
+
+Expected: FAIL because `Get-Sha256` does not exist.
+
+- [x] **Step 3: Implement streaming SHA-256 hashing**
+
+Use `System.Security.Cryptography.SHA256.Create()` with `System.IO.File.OpenRead()`, dispose both objects in `finally`, and replace both `Get-FileHash` calls.
+
+- [x] **Step 4: Verify the test suite passes**
+
+Run: `npm run test:release-config`
+
+Expected: all 16 tests pass.

@@ -15,3 +15,7 @@ Add a release-configuration assertion for the exact `$pipWheel` cache assignment
 ## Validation
 
 Run the release-configuration test suite, the repository test suite, and available workflow/static checks. The existing Windows GitHub Actions job remains the end-to-end verification because the portable Python runtime is Windows-specific.
+
+## Follow-up: runner-independent hashing
+
+The release preflight executes the script through the Node wrapper, where `Get-FileHash` is unavailable even though the guardrail job exposes that cmdlet. Use a streaming SHA-256 helper built on `System.Security.Cryptography.SHA256` and `System.IO.File.OpenRead` for both cached downloads and the requirements lock. This keeps Windows PowerShell 5.1 compatibility, works in PowerShell 7, avoids loading large runtime archives into memory, and preserves every pinned hash check.
