@@ -30,3 +30,6 @@ apps/desktop/src/**/*.d.ts
 .cargo-local/
 
 .cursor
+
+.agents/*
+.worktrees/*
