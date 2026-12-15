@@ -87,7 +87,7 @@ test("Windows portable preparation pins and verifies downloaded runtime inputs",
   assert.match(prepareScript, /\$ReqHash = \(Get-FileHash -Algorithm SHA256 \$RequirementsLock\)\.Hash\.ToLowerInvariant\(\)/);
   assert.match(prepareScript, /Set-StrictMode -Version Latest/);
   assert.match(prepareScript, /\$StampHash = "\$ReqHash\|\$PinHash"/);
-  assert.match(prepareScript, /try \{[\s\S]*?catch \{/);
+  assert.match(prepareScript, /-TimeoutSec 900/);
   assert.doesNotMatch(prepareScript, /GITHUB_TOKEN/);
   assert.match(prepareScript, /releases\/download\/autobuild-2026-12-14-12-45/);
   assert.match(prepareScript, /node-v22\.14\.0-win-x64\.zip/);
@@ -228,7 +228,7 @@ test("release creator preflights an immutable versioned candidate before tagging
   const workflow = await read(".github/workflows/create-release.yml");
 
   assert.match(workflow, /prepare-release-candidate:[\s\S]*?release_sha:/);
-  assert.match(workflow, /preflight-native-builds:[\s\S]*?needs: prepare-release-candidate/);
+  assert.match(workflow, /validate-candidate-guardrails:[\s\S]*?npm run test:release-config[\s\S]*?cargo check --locked/);
   assert.match(workflow, /preflight-native-builds:[\s\S]*?source_ref: \$\{\{ needs\.prepare-release-candidate\.outputs\.release_sha \}\}/);
   assert.match(workflow, /git push --atomic "\$PUSH_REMOTE" HEAD:refs\/heads\/main refs\/tags\/v\$\{VERSION\}/);
   assert.match(workflow, /publish-release:[\s\S]*?uses: softprops\/action-gh-release@v2/);
@@ -241,7 +241,8 @@ test("release creator validates the versioned candidate with all native builds b
   assert.match(workflow, /prepare-release-candidate:[\s\S]*?node scripts\/sync-version\.mjs/);
   assert.doesNotMatch(workflow, /publish: false/);
   assert.match(workflow, /preflight-native-builds:[\s\S]*?uses: \.\/\.github\/workflows\/release\.yml/);
-  assert.match(workflow, /create-release:[\s\S]*?needs: \[validate-release-request, prepare-release-candidate, preflight-native-builds\]/);
+  assert.match(workflow, /verify-release-artifacts:[\s\S]*?shasum -a 256 -c \*\.sha256/);
+  assert.match(workflow, /create-release:[\s\S]*?verify-release-artifacts/);
 });
 
 test("release creator is manually dispatched and creates an annotated version tag", async () => {

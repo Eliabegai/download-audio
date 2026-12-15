@@ -83,18 +83,59 @@ jobs:
           echo "release_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "candidate_ref=$candidate_ref" >> "$GITHUB_OUTPUT"
 
+  validate-candidate-guardrails:
+    needs: prepare-release-candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm run test:release-config
+      - working-directory: apps/desktop/src-tauri
+        run: cargo check --locked
+
   preflight-native-builds:
     name: Preflight native builds
-    needs: prepare-release-candidate
+    needs: [prepare-release-candidate, validate-candidate-guardrails]
     permissions:
       contents: read
     uses: ./.github/workflows/release.yml
     with:
       source_ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
 
+  verify-release-artifacts:
+    needs: preflight-native-builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: downloader-pro-*
+          path: release
+          merge-multiple: true
+      - name: Verify complete artifact set and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=(
+            Downloader-Pro-macos-arm64.dmg Downloader-Pro-macos-arm64.dmg.sha256
+            Downloader-Pro-macos-x64.dmg Downloader-Pro-macos-x64.dmg.sha256
+            Downloader-Pro-windows-x64.exe Downloader-Pro-windows-x64.exe.sha256
+          )
+          test "$(find release -maxdepth 1 -type f | wc -l | tr -d ' ')" = "${#expected[@]}"
+          for asset in "${expected[@]}"; do test -f "release/$asset"; done
+          (cd release && shasum -a 256 -c *.sha256)
+
   create-release:
     name: Atomically promote and tag release
-    needs: [validate-release-request, prepare-release-candidate, preflight-native-builds]
+    needs: [validate-release-request, prepare-release-candidate, preflight-native-builds, verify-release-artifacts]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -112,6 +153,7 @@ jobs:
           PUSH_REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
         run: |
           set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           git fetch origin refs/heads/main:refs/remotes/origin/main --tags
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           test "$(git rev-parse HEAD^)" = "$SOURCE_SHA"

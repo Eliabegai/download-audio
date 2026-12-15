@@ -26,7 +26,7 @@ function Get-File($Url, $Destination, $ExpectedHash) {
             if (-not (Test-Path $Destination)) {
                 Write-Host "Baixando $Url"
                 $headers = @{ "User-Agent" = "Downloader-Pro" }
-                Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing -Headers $headers
+                Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing -Headers $headers -TimeoutSec 900
             }
 
             $actualHash = (Get-FileHash -Algorithm SHA256 $Destination).Hash.ToLowerInvariant()

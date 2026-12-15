@@ -23,7 +23,10 @@ async function updatePackageLock() {
   const path = resolve(root, "apps/desktop/package-lock.json");
   const lock = JSON.parse(await readFile(path, "utf8"));
   lock.version = version;
-  if (lock.packages?.[""]) lock.packages[""].version = version;
+  if (!lock.packages?.[""]) {
+    throw new Error("Could not update package-lock root package version.");
+  }
+  lock.packages[""].version = version;
   await writeFile(path, `${JSON.stringify(lock, null, 2)}\n`);
 }
 
