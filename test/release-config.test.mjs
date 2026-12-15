@@ -143,6 +143,8 @@ test("macOS runtime preparation bundles pinned architecture-specific dependencie
   assert.match(workflow, /Verify macOS bundled runtime contents[\s\S]*?tauri_bridge\.py/);
   assert.match(workflow, /PYTHONNOUSERSITE=1/);
   assert.match(workflow, /test -f "\$runtime\/\.runtime-pins"/);
+  assert.match(workflow, /"\$runtime\/bin\/node" --version/);
+  assert.match(workflow, /"\$runtime\/bin\/ffmpeg" -version/);
 });
 
 test("macOS bundles have a tracked Tauri resource directory", async () => {

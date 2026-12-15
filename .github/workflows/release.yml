@@ -74,6 +74,8 @@ jobs:
           test -x "$runtime/bin/ffmpeg"
           test -x "$runtime/bin/node"
           test -f "$runtime/.runtime-pins"
+          "$runtime/bin/node" --version
+          "$runtime/bin/ffmpeg" -version
           if printf '{"query":""}' | PATH="$runtime/bin:$PATH" PYTHONNOUSERSITE=1 "$runtime/python/bin/python3" "$runtime/src/tauri_bridge.py" search >/dev/null 2>&1; then
             echo "bridge accepted an invalid probe" >&2
             exit 1
