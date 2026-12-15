@@ -131,7 +131,7 @@ jobs:
           )
           test "$(find release -maxdepth 1 -type f | wc -l | tr -d ' ')" = "${#expected[@]}"
           for asset in "${expected[@]}"; do test -f "release/$asset"; done
-          (cd release && shasum -a 256 -c *.sha256)
+          (cd release && shasum -a 256 -c -- ./*.sha256)
 
   create-release:
     name: Atomically promote and tag release
@@ -163,7 +163,7 @@ jobs:
             exit 1
           fi
           git tag -a "v${VERSION}" -m "Release v${VERSION}"
-          git push --atomic "$PUSH_REMOTE" HEAD:refs/heads/main refs/tags/v${VERSION}
+          git push --atomic "$PUSH_REMOTE" HEAD:refs/heads/main "refs/tags/v${VERSION}"
 
   publish-release:
     needs: [preflight-native-builds, create-release]
@@ -188,7 +188,7 @@ jobs:
           )
           test "$(find release -maxdepth 1 -type f | wc -l | tr -d ' ')" = "${#expected[@]}"
           for asset in "${expected[@]}"; do test -f "release/$asset"; done
-          (cd release && shasum -a 256 -c *.sha256)
+          (cd release && shasum -a 256 -c -- ./*.sha256)
       - name: Publish unsigned release
         uses: softprops/action-gh-release@v2
         with:

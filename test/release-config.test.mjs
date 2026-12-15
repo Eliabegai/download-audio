@@ -230,7 +230,7 @@ test("release creator preflights an immutable versioned candidate before tagging
   assert.match(workflow, /prepare-release-candidate:[\s\S]*?release_sha:/);
   assert.match(workflow, /validate-candidate-guardrails:[\s\S]*?npm run test:release-config[\s\S]*?cargo check --locked/);
   assert.match(workflow, /preflight-native-builds:[\s\S]*?source_ref: \$\{\{ needs\.prepare-release-candidate\.outputs\.release_sha \}\}/);
-  assert.match(workflow, /git push --atomic "\$PUSH_REMOTE" HEAD:refs\/heads\/main refs\/tags\/v\$\{VERSION\}/);
+  assert.match(workflow, /git push --atomic "\$PUSH_REMOTE" HEAD:refs\/heads\/main "refs\/tags\/v\$\{VERSION\}"/);
   assert.match(workflow, /publish-release:[\s\S]*?uses: softprops\/action-gh-release@v2/);
 });
 
@@ -241,7 +241,7 @@ test("release creator validates the versioned candidate with all native builds b
   assert.match(workflow, /prepare-release-candidate:[\s\S]*?node scripts\/sync-version\.mjs/);
   assert.doesNotMatch(workflow, /publish: false/);
   assert.match(workflow, /preflight-native-builds:[\s\S]*?uses: \.\/\.github\/workflows\/release\.yml/);
-  assert.match(workflow, /verify-release-artifacts:[\s\S]*?shasum -a 256 -c \*\.sha256/);
+  assert.match(workflow, /verify-release-artifacts:[\s\S]*?shasum -a 256 -c -- \.\/\*\.sha256/);
   assert.match(workflow, /create-release:[\s\S]*?verify-release-artifacts/);
 });
 
@@ -255,7 +255,7 @@ test("release creator is manually dispatched and creates an annotated version ta
   assert.match(workflow, /git cat-file -e "refs\/tags\/v\$\{VERSION\}"/);
   assert.match(workflow, /node scripts\/sync-version\.mjs "\$VERSION"/);
   assert.match(workflow, /git add apps\/desktop\/package\.json apps\/desktop\/package-lock\.json apps\/desktop\/src-tauri\/tauri\.conf\.json apps\/desktop\/src-tauri\/Cargo\.toml apps\/desktop\/src-tauri\/Cargo\.lock/);
-  assert.match(workflow, /git push --atomic "\$PUSH_REMOTE" HEAD:refs\/heads\/main refs\/tags\/v\$\{VERSION\}/);
+  assert.match(workflow, /git push --atomic "\$PUSH_REMOTE" HEAD:refs\/heads\/main "refs\/tags\/v\$\{VERSION\}"/);
   assert.match(workflow, /concurrency:/);
   assert.match(workflow, /publish-release:\s*\n\s*needs: \[preflight-native-builds, create-release\]/);
   assert.match(workflow, /uses: softprops\/action-gh-release@v2/);
