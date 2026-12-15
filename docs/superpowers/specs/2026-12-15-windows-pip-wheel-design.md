@@ -23,3 +23,7 @@ The release preflight executes the script through the Node wrapper, where `Get-F
 ## Follow-up: verifier script availability
 
 Artifact verification jobs start with an empty workspace. Both `verify-release-artifacts` and `publish-release` must check out the immutable candidate SHA before invoking `scripts/verify-release-artifacts.sh`. The checkout must disable persisted credentials and precede artifact download and verification.
+
+## Follow-up: cross-platform checksum manifests
+
+PowerShell writes the Windows checksum manifest with CRLF. Bash command substitution removes the newline but preserves the trailing carriage return, so the literal asset-name comparison fails. Remove one trailing `\r` before parsing while retaining exact hash and filename checks. Cover the behavior with a real CRLF fixture. Upgrade artifact upload and download actions to their Node 24 majors to remove the deprecation warnings.

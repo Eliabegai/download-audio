@@ -129,7 +129,7 @@ jobs:
         with:
           ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: downloader-pro-*
           path: release
@@ -181,7 +181,7 @@ jobs:
         with:
           ref: ${{ needs.prepare-release-candidate.outputs.release_sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: downloader-pro-*
           path: release

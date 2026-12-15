@@ -26,6 +26,7 @@ for asset in "${assets[@]}"; do
 
   actual_hash=$(shasum -a 256 "$release_dir/$asset" | awk '{print $1}')
   manifest_line=$(cat "$release_dir/$manifest")
+  manifest_line=${manifest_line%$'\r'}
   manifest_hash=${manifest_line%% *}
   manifest_name=${manifest_line#"$manifest_hash"}
   manifest_name=${manifest_name#"${manifest_name%%[![:space:]]*}"}

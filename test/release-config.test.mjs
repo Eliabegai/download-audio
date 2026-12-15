@@ -59,7 +59,7 @@ test("release workflow builds native platform artifacts before controlled publis
   assert.match(workflow, /target: x86_64-pc-windows-msvc/);
   assert.match(workflow, /node scripts\/prepare-bundle\.mjs/);
   assert.match(workflow, /node scripts\/attach-portable\.mjs/);
-  assert.match(workflow, /actions\/upload-artifact@v5/);
+  assert.match(workflow, /actions\/upload-artifact@v7/);
   assert.match(workflow, /npm run tauri --prefix apps\/desktop -- build --target \$\{\{ matrix\.target \}\} -- --locked/);
   assert.match(workflow, /path: release\/\*/);
 });
@@ -280,8 +280,8 @@ test("artifact verification jobs checkout the immutable candidate scripts", asyn
   assert.match(publishJob, /needs: \[prepare-release-candidate, preflight-native-builds, create-release\]/);
   assert.match(verifyJob, candidateCheckout);
   assert.match(publishJob, candidateCheckout);
-  assert.match(verifyJob, /actions\/checkout@v5[\s\S]*?actions\/download-artifact@v5[\s\S]*?scripts\/verify-release-artifacts\.sh release/);
-  assert.match(publishJob, /actions\/checkout@v5[\s\S]*?actions\/download-artifact@v5[\s\S]*?scripts\/verify-release-artifacts\.sh release/);
+  assert.match(verifyJob, /actions\/checkout@v5[\s\S]*?actions\/download-artifact@v8[\s\S]*?scripts\/verify-release-artifacts\.sh release/);
+  assert.match(publishJob, /actions\/checkout@v5[\s\S]*?actions\/download-artifact@v8[\s\S]*?scripts\/verify-release-artifacts\.sh release/);
 });
 
 test("release creator is manually dispatched and creates an annotated version tag", async () => {
@@ -323,8 +323,9 @@ test("release artifact verifier binds manifests to literal asset names", async (
     assert.match(readme, new RegExp(asset.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     const payload = `payload:${asset}\n`;
     const hash = (await import("node:crypto")).createHash("sha256").update(payload).digest("hex");
+    const lineEnding = asset.endsWith(".exe") ? "\r\n" : "\n";
     await writeFile(join(fixture, asset), payload);
-    await writeFile(join(fixture, `${asset}.sha256`), `${hash}  ${asset}\n`);
+    await writeFile(join(fixture, `${asset}.sha256`), `${hash}  ${asset}${lineEnding}`);
   }
 
   const verified = spawnSync("bash", ["scripts/verify-release-artifacts.sh", fixture], {

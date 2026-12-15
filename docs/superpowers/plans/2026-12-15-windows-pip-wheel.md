@@ -115,3 +115,31 @@ Add `actions/checkout@v5` with `ref: ${{ needs.prepare-release-candidate.outputs
 Run: `npm run test:release-config`
 
 Expected: all 17 tests pass.
+
+### Task 4: Accept Windows checksum line endings
+
+**Files:**
+- Modify: `test/release-config.test.mjs:47-62,283-284,307-335`
+- Modify: `scripts/verify-release-artifacts.sh:28-29`
+- Modify: `.github/workflows/release.yml:85`
+- Modify: `.github/workflows/create-release.yml:132,184`
+
+- [x] **Step 1: Reproduce the CRLF failure**
+
+Write the Windows checksum fixture with `\r\n` and run `npm run test:release-config`.
+
+Expected: the verifier test fails with exit code 1.
+
+- [x] **Step 2: Normalize the trailing carriage return**
+
+Remove one trailing `\r` from the manifest line before parsing the hash and literal filename.
+
+- [x] **Step 3: Require Node 24 artifact actions**
+
+Update regression assertions to require `actions/upload-artifact@v7` and `actions/download-artifact@v8`, then confirm they fail against the old workflow versions.
+
+- [x] **Step 4: Upgrade artifact actions and verify**
+
+Update both workflows and run `npm run test:release-config`.
+
+Expected: all 17 tests pass.

@@ -82,7 +82,7 @@ jobs:
           Copy-Item $source "release/$asset"
           $hash = (Get-FileHash -Algorithm SHA256 "release/$asset").Hash.ToLower()
           "$hash  $asset" | Set-Content "release/$asset.sha256"
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: downloader-pro-${{ matrix.asset }}
           if-no-files-found: error
