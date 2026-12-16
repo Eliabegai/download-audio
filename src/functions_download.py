@@ -177,6 +177,9 @@ def _base_opts(target_folder, profile, path_cookies, noplaylist=True, progress_h
     if profile.postprocessor:
         opts['postprocessors'] = [profile.postprocessor]
 
+    if profile.postprocessor_args:
+        opts['postprocessor_args'] = profile.postprocessor_args
+
     if profile.merge_output_format:
         opts['merge_output_format'] = profile.merge_output_format
 

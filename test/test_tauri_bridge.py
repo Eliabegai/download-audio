@@ -105,9 +105,13 @@ class TauriBridgeTests(unittest.TestCase):
         self.assertEqual(media["channel"], "Example channel")
         self.assertEqual(media["duration"], 241)
         self.assertEqual(media["kind"], "video")
-        self.assertEqual([option["id"] for option in media["audioOptions"]], ["audio:251", "audio:140"])
+        self.assertEqual(
+            [option["id"] for option in media["audioOptions"]],
+            ["audio:251", "audio:140", "audio:mp3", "audio:wav"],
+        )
         self.assertEqual([option["id"] for option in media["videoOptions"]], ["video:137", "video:18"])
         self.assertTrue(media["videoOptions"][0]["requiresMerge"])
+        self.assertEqual(media["videoOptions"][0]["filesizeEstimate"], 35_000_000)
         self.assertNotIn("selector", media["videoOptions"][0])
 
     def test_selected_video_uses_a_backend_created_merge_selector(self):
@@ -150,6 +154,32 @@ class TauriBridgeTests(unittest.TestCase):
         ), patch.object(tauri_bridge, "_emit_progress"):
             tauri_bridge.cmd_download(
                 {"input": DIRECT_URL, "mode": "audio", "profileId": "audio_mp3"}
+            )
+
+        downloads.downloadAudio.assert_called_once()
+        self.assertEqual(downloads.downloadAudio.call_args.args[3], "audio_mp3")
+
+    def test_inspection_includes_validated_mp3_and_wav_conversions(self):
+        with patch.dict(sys.modules, {"yt_dlp": fake_yt_dlp(MEDIA_INFO)}):
+            media = tauri_bridge.cmd_inspect({"url": DIRECT_URL})
+
+        options = {option["id"]: option for option in media["audioOptions"]}
+        self.assertEqual(options["audio:mp3"]["container"], "mp3")
+        self.assertEqual(options["audio:mp3"]["conversion"], "mp3")
+        self.assertEqual(options["audio:mp3"]["bitrate"], 192)
+        self.assertEqual(options["audio:mp3"]["filesizeEstimate"], 5_784_000)
+        self.assertEqual(options["audio:wav"]["container"], "wav")
+        self.assertEqual(options["audio:wav"]["conversion"], "wav")
+        self.assertEqual(options["audio:wav"]["filesizeEstimate"], 42_512_400)
+
+    def test_selected_mp3_conversion_uses_the_validated_profile(self):
+        downloads = fake_downloader()
+        with patch.dict(
+            sys.modules,
+            {"yt_dlp": fake_yt_dlp(MEDIA_INFO), "functions_download": downloads},
+        ), patch.object(tauri_bridge, "_emit_progress"):
+            tauri_bridge.cmd_download(
+                {"input": DIRECT_URL, "mode": "audio", "formatId": "audio:mp3"}
             )
 
         downloads.downloadAudio.assert_called_once()

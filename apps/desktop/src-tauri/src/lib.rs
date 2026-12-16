@@ -64,6 +64,7 @@ struct InspectedFormat {
     filesize: Option<u64>,
     filesize_estimate: Option<u64>,
     requires_merge: bool,
+    conversion: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -3,6 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+MP3_BITRATE_KBPS = 192
+WAV_SAMPLE_RATE_HZ = 44_100
+WAV_CHANNELS = 2
+WAV_BITS_PER_SAMPLE = 16
+
+
 @dataclass(frozen=True)
 class FormatProfile:
     profile_id: str
@@ -11,6 +17,7 @@ class FormatProfile:
     requires_ffmpeg: bool
     merge_output_format: str | None = None
     postprocessor: dict | None = None
+    postprocessor_args: dict | None = None
 
 
 FORMAT_PROFILES: dict[str, FormatProfile] = {
@@ -22,7 +29,20 @@ FORMAT_PROFILES: dict[str, FormatProfile] = {
         postprocessor={
             "key": "FFmpegExtractAudio",
             "preferredcodec": "mp3",
-            "preferredquality": "192",
+            "preferredquality": str(MP3_BITRATE_KBPS),
+        },
+    ),
+    "audio_wav": FormatProfile(
+        profile_id="audio_wav",
+        output_group="audios",
+        yt_dlp_format="bestaudio/best",
+        requires_ffmpeg=True,
+        postprocessor={
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": "wav",
+        },
+        postprocessor_args={
+            "ExtractAudio": ["-ar", str(WAV_SAMPLE_RATE_HZ), "-ac", str(WAV_CHANNELS)],
         },
     ),
     "audio_m4a": FormatProfile(

@@ -164,30 +164,19 @@ O instalador continua em `apps/desktop/src-tauri/target/release/bundle/` (`msi/`
 
 ## Fluxo de uso
 
-1. Abrir app em dev:
+1. Abrir o app localmente na raiz do projeto:
 
    ```bash
    npm run tauri:dev
    ```
 
-2. Informar URL YouTube ou termo.
-3. Fazer preview ou busca.
-4. Selecionar modo (`Audio`, `Video`, `Playlist Audio`).
-5. Escolher pasta de saída (opcional).
-6. Clicar em `Baixar`.
+2. No modo padrão, cole uma URL do YouTube e clique em **Analisar link**.
+3. Escolha uma das opções reais de áudio ou vídeo retornadas para aquela mídia e depois clique em **Salvar**.
+4. Para encontrar uma música pelo nome, use **Pesquisar por título**. A busca apenas mostra resultados: escolha um resultado antes de analisar formatos ou baixar.
+5. Quando uma URL analisada contiver uma playlist, o app oferece **Usar como playlist** como escolha secundária. Escolha essa opção para baixar a playlist inteira em áudio; uma URL normal mantém o caminho de mídia única.
+6. Escolha uma pasta de saída, se necessário. Sem uma pasta escolhida, o app usa Downloads.
 
-Durante download:
-
-- spinner de loading
-- barra de progresso
-- velocidade/ETA
-- contador de itens (playlist)
-- logs de andamento
-
-Após concluir:
-
-- campo de entrada e resultados são limpos
-- pasta de saída é mantida
+Durante o download, o app mostra status acessível, barra de progresso, velocidade, ETA, contador de itens de playlist e logs. Após concluir ou ocorrer erro, a mídia, o formato escolhido, a pasta e o contexto para tentar novamente continuam visíveis.
 
 ---
 

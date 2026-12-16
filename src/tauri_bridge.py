@@ -20,6 +20,12 @@ if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
 from bridge_hooks import emit_progress
+from format_profiles import (
+    MP3_BITRATE_KBPS,
+    WAV_BITS_PER_SAMPLE,
+    WAV_CHANNELS,
+    WAV_SAMPLE_RATE_HZ,
+)
 from js_runtime_utils import youtube_compat_opts
 
 
@@ -171,6 +177,47 @@ def _format_option(fmt: dict, kind: str, selector: str, requires_merge: bool) ->
     return option
 
 
+def _format_size(fmt: dict) -> tuple[int | float | None, bool]:
+    exact_size = _number(fmt.get("filesize"))
+    if exact_size is not None:
+        return exact_size, True
+    estimated_size = _number(fmt.get("filesize_approx"))
+    return estimated_size, False
+
+
+def _conversion_option(
+    profile_id: str,
+    container: str,
+    duration: int | float | None,
+    bitrate: int | None = None,
+) -> dict:
+    option = {
+        "id": f"audio:{container}",
+        "container": container,
+        "conversion": container,
+        "requiresMerge": False,
+    }
+    if bitrate is not None:
+        option["bitrate"] = bitrate
+    if duration is not None and duration > 0:
+        if container == "mp3":
+            option["filesizeEstimate"] = round(duration * MP3_BITRATE_KBPS * 1000 / 8)
+        elif container == "wav":
+            option["filesizeEstimate"] = round(
+                duration * WAV_SAMPLE_RATE_HZ * WAV_CHANNELS * WAV_BITS_PER_SAMPLE / 8
+            )
+    option["_profile"] = profile_id
+    return option
+
+
+def _combined_format_size(video_format: dict, audio_format: dict) -> tuple[int | float | None, bool]:
+    video_size, video_is_exact = _format_size(video_format)
+    audio_size, audio_is_exact = _format_size(audio_format)
+    if video_size is None or audio_size is None:
+        return None, False
+    return video_size + audio_size, video_is_exact and audio_is_exact
+
+
 def _sort_formats(formats: list[dict], kind: str) -> list[dict]:
     if kind == "audio":
         return sorted(
@@ -197,6 +244,7 @@ def _normalized_inspection(info: dict) -> tuple[dict, dict[str, str]]:
         fmt for fmt in (info.get("formats") or [])
         if isinstance(fmt, dict) and isinstance(fmt.get("format_id"), str) and fmt["format_id"]
     ]
+    duration = _number(info.get("duration"))
     audio_formats = _sort_formats(
         [fmt for fmt in formats if fmt.get("acodec") not in (None, "none") and fmt.get("vcodec") in (None, "none")],
         "audio",
@@ -213,6 +261,14 @@ def _normalized_inspection(info: dict) -> tuple[dict, dict[str, str]]:
         selectors[option["id"]] = option.pop("_selector")
         audio_options.append(option)
 
+    for profile_id, container, bitrate in (
+        ("audio_mp3", "mp3", MP3_BITRATE_KBPS),
+        ("audio_wav", "wav", None),
+    ):
+        option = _conversion_option(profile_id, container, duration, bitrate)
+        selectors[option["id"]] = f"profile:{option.pop('_profile')}"
+        audio_options.append(option)
+
     merge_audio = audio_formats[0] if audio_formats else None
     video_options = []
     for fmt in video_formats:
@@ -223,6 +279,12 @@ def _normalized_inspection(info: dict) -> tuple[dict, dict[str, str]]:
         if requires_merge:
             selector = f"{selector}+{merge_audio['format_id']}"
         option = _format_option(fmt, "video", selector, requires_merge)
+        if requires_merge:
+            combined_size, combined_is_exact = _combined_format_size(fmt, merge_audio)
+            if combined_size is not None:
+                option.pop("filesize", None)
+                option.pop("filesizeEstimate", None)
+                option["filesize" if combined_is_exact else "filesizeEstimate"] = combined_size
         selectors[option["id"]] = option.pop("_selector")
         video_options.append(option)
 
@@ -375,13 +437,18 @@ def cmd_download(data: dict) -> None:
     os.makedirs(target_dir, exist_ok=True)
 
     selected_selector = None
+    selected_profile_id = None
     started_title = url_or_term
     if format_id:
         info = _inspect_info(url_or_term, cookies)
         media, selectors = _normalized_inspection(info)
-        selected_selector = selectors.get(format_id)
-        if not selected_selector:
+        selected = selectors.get(format_id)
+        if not selected:
             raise ValueError("formatId inválido para a mídia atual")
+        if selected.startswith("profile:"):
+            selected_profile_id = selected.removeprefix("profile:")
+        else:
+            selected_selector = selected
         started_title = media["title"]
     elif mode != "playlist":
         info_opts = {
@@ -420,7 +487,15 @@ def cmd_download(data: dict) -> None:
 
     hook = [bridge_progress_hook]
 
-    if selected_selector:
+    if selected_profile_id:
+        downloadAudio(
+            url_or_term,
+            target_dir,
+            cookies,
+            selected_profile_id,
+            progress_hooks=hook,
+        )
+    elif selected_selector:
         downloadSelectedFormat(
             url_or_term,
             target_dir,
