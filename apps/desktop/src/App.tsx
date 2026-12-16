@@ -369,7 +369,7 @@ export default function App() {
     setStatus("Buscando no YouTube.");
     clearInspection();
     try {
-      const results = await invoke<SearchItem[]>("search_youtube", { query, limit: 5 });
+      const results = await invoke<SearchItem[]>("search_youtube", { query, limit: 6 });
       setSearchResults(results);
       setStatus(results.length ? "Escolha um resultado para analisar." : "Nenhum resultado encontrado.");
     } catch (error) {

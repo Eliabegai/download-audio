@@ -579,7 +579,7 @@ fn preview_url(input: String) -> Result<PreviewInfo, String> {
 #[tauri::command]
 fn search_youtube(query: String, limit: usize) -> Result<Vec<SearchItem>, String> {
     let root = project_root();
-    let lim = if limit == 0 { 5usize } else { limit.min(5) };
+    let lim = if limit == 0 { 6usize } else { limit.min(6) };
     let mut payload = json!({
         "query": query.trim(),
         "limit": lim,

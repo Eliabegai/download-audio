@@ -173,6 +173,30 @@ describe("Orbit Save URL-first download flow", () => {
     });
   });
 
+  it("solicita e exibe os seis primeiros resultados da busca por título", async () => {
+    const user = userEvent.setup();
+    const results = Array.from({ length: 6 }, (_, index) => ({
+      title: `Resultado ${index + 1}`,
+      url: `https://www.youtube.com/watch?v=result-${index + 1}`,
+      thumbnail: "",
+      channel: "Canal Orbit",
+      duration: 180
+    }));
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "search_youtube") return Promise.resolve(results);
+      return Promise.resolve();
+    });
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Pesquisar por título" }));
+    await user.type(screen.getByLabelText("Título ou artista"), "Orbit");
+    await user.click(screen.getByRole("button", { name: "Buscar" }));
+
+    await screen.findByRole("button", { name: "Selecionar Resultado 6" });
+    expect(invokeMock).toHaveBeenCalledWith("search_youtube", { query: "Orbit", limit: 6 });
+    expect(screen.getAllByRole("button", { name: /Selecionar Resultado \d/ })).toHaveLength(6);
+  });
+
   it("mantém os resultados em cards compactos após selecionar uma versão", async () => {
     const user = userEvent.setup();
     invokeMock.mockImplementation((command: string) => {

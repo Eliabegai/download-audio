@@ -5,7 +5,7 @@ Aplicativo desktop para download de YouTube com:
 - áudio
 - vídeo
 - playlist (áudio)
-- busca direta no app (limitada a 5 resultados)
+- busca direta no app (limitada a 6 resultados)
 - preview com título e thumbnail
 
 Motor de download usa `yt-dlp` via bridge Python.
