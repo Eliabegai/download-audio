@@ -445,7 +445,7 @@ export default function App() {
         </section>
 
         {isSearching && <p className="loading" role="status">Buscando no YouTube.</p>}
-        {searchResults.length > 0 && <section className="panel" aria-labelledby="search-results-title"><h2 id="search-results-title">Resultados encontrados</h2><ul className="result-list">{searchResults.map((item) => <li key={item.url}><article className="result-card">{item.thumbnail ? <img src={item.thumbnail} alt="" /> : <div className="thumbnail-placeholder" aria-hidden="true" />}<div><h3>{item.title}</h3>{item.channel && <p>{item.channel}</p>}{item.duration != null && <p>{formatDuration(item.duration)}</p>}<button type="button" className="btn btn-secondary" onClick={() => selectSearchResult(item)} disabled={loading} aria-label={`Escolher ${item.title}`}>Escolher</button></div></article></li>)}</ul></section>}
+        {searchResults.length > 0 && <section className="panel" aria-labelledby="search-results-title"><h2 id="search-results-title">Resultados encontrados</h2><ul className="result-list">{searchResults.map((item) => <li key={item.url}><button type="button" className="result-card" onClick={() => selectSearchResult(item)} disabled={loading} aria-label={`Selecionar ${item.title}`}>{item.thumbnail ? <img src={item.thumbnail} alt="" /> : <div className="thumbnail-placeholder" aria-hidden="true" />}<h3>{item.title}</h3>{item.channel && <p>{item.channel}</p>}{item.duration != null && <p>{formatDuration(item.duration)}</p>}</button></li>)}</ul></section>}
 
         {selectedMedia && !completedItem && <section className="media-panel" aria-labelledby="selected-media-title">
           <div className="media-summary">

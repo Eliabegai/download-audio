@@ -130,7 +130,7 @@ describe("Orbit Save URL-first download flow", () => {
     expect(videoOption).not.toHaveTextContent("avc1");
   });
 
-  it("só inspeciona um resultado de título depois da seleção explícita", async () => {
+  it("seleciona um resultado de título pelo card acessível", async () => {
     const user = userEvent.setup();
     invokeMock.mockImplementation((command: string) => {
       if (command === "search_youtube") {
@@ -138,7 +138,7 @@ describe("Orbit Save URL-first download flow", () => {
           {
             title: "Resultado Orbit",
             url: "https://www.youtube.com/watch?v=orbit",
-            thumbnail: "",
+            thumbnail: "https://example.com/result.jpg",
             channel: "Canal da busca",
             duration: 183
           }
@@ -154,13 +154,18 @@ describe("Orbit Save URL-first download flow", () => {
     await user.type(screen.getByLabelText("Título ou artista"), "Orbit save");
     await user.click(screen.getByRole("button", { name: "Buscar" }));
 
-    expect(await screen.findByText("Resultado Orbit")).toBeInTheDocument();
-    expect(screen.getByText("Canal da busca")).toBeInTheDocument();
-    expect(screen.getByText("3:03")).toBeInTheDocument();
+    const resultCard = await screen.findByRole("button", { name: "Selecionar Resultado Orbit" });
+    expect(resultCard).toHaveClass("result-card");
+    expect(resultCard.querySelector("img")).toHaveAttribute("src", "https://example.com/result.jpg");
+    expect(within(resultCard).getByRole("heading", { name: "Resultado Orbit" })).toBeInTheDocument();
+    expect(within(resultCard).getByText("Canal da busca")).toBeInTheDocument();
+    expect(within(resultCard).getByText("3:03")).toBeInTheDocument();
     expect(invokeMock).not.toHaveBeenCalledWith("inspect_media", expect.anything());
+    expect(screen.queryByRole("button", { name: /Escolher Resultado Orbit/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Baixar|Salvar/i })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Escolher Resultado Orbit/i }));
+    resultCard.focus();
+    await user.keyboard("{Enter}");
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("inspect_media", {
         url: "https://www.youtube.com/watch?v=orbit"
