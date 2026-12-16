@@ -47,6 +47,8 @@ struct SearchItem {
     title: String,
     url: String,
     thumbnail: String,
+    channel: String,
+    duration: Option<f64>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -693,19 +695,26 @@ async fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Resu
     let app_stdout = app.clone();
     let stdout_task = tokio::spawn(async move {
         let Some(stdout) = stdout else {
-            return Ok::<(), String>(());
+            return Ok::<Option<String>, String>(None);
         };
         let reader = BufReader::new(stdout);
         let mut lines = reader.lines();
+        let mut completed_output_path = None;
         while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
             let Some(value) = parse_progress_line(&line) else {
                 continue;
             };
+            if value.get("kind").and_then(Value::as_str) == Some("batch-finished") {
+                completed_output_path = value
+                    .get("outputPath")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+            }
             app_stdout
                 .emit("download-progress", value)
                 .map_err(|e| e.to_string())?;
         }
-        Ok::<(), String>(())
+        Ok::<Option<String>, String>(completed_output_path)
     });
 
     let stderr_task = tokio::spawn(async move {
@@ -719,7 +728,7 @@ async fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Resu
     let status = child.wait().await.map_err(|e| e.to_string())?;
 
     let stderr_text = stderr_task.await.unwrap_or_default();
-    stdout_task
+    let completed_output_path = stdout_task
         .await
         .map_err(|e| e.to_string())??;
 
@@ -734,7 +743,7 @@ async fn start_download(app: tauri::AppHandle, request: DownloadRequest) -> Resu
 
     let _ = app.emit(
         "download-complete",
-        json!({ "ok": true }),
+        json!({ "ok": true, "outputPath": completed_output_path }),
     );
 
     Ok(())

@@ -186,8 +186,19 @@ def _base_opts(target_folder, profile, path_cookies, noplaylist=True, progress_h
     return opts
 
 
-def downloadSelectedFormat(url_download, output_path, path_cookies, selector, mode, progress_hooks=None):
+def downloadSelectedFormat(
+    url_download,
+    output_path,
+    path_cookies,
+    selector,
+    mode,
+    progress_hooks=None,
+    *,
+    requires_merge=False,
+    merge_output_format=None,
+):
     """Download a bridge-validated selector without profile fallback substitution."""
+    ensure_ffmpeg_for_profile("selected format", requires_merge)
     reset_and_set_total(1)
     output_group = "audios" if mode == "audio" else "video"
     target_folder = os.path.join(output_path, output_group)
@@ -208,6 +219,8 @@ def downloadSelectedFormat(url_download, output_path, path_cookies, selector, mo
         "noprogress": True,
         "verbose": False,
     }
+    if merge_output_format:
+        ydl_opts["merge_output_format"] = merge_output_format
     ydl_opts.update(youtube_compat_opts(path_cookies))
 
     ffmpeg_loc = ffmpeg_location_for_ydl()

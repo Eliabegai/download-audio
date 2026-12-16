@@ -136,7 +136,9 @@ describe("Orbit Save URL-first download flow", () => {
           {
             title: "Resultado Orbit",
             url: "https://www.youtube.com/watch?v=orbit",
-            thumbnail: ""
+            thumbnail: "",
+            channel: "Canal da busca",
+            duration: 183
           }
         ]);
       }
@@ -146,10 +148,13 @@ describe("Orbit Save URL-first download flow", () => {
     render(<App />);
 
     await user.click(screen.getByRole("button", { name: "Pesquisar por título" }));
+    expect(screen.getByText(/Para baixar uma playlist, cole a URL no modo Link do YouTube/i)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Título ou artista"), "Orbit save");
     await user.click(screen.getByRole("button", { name: "Buscar" }));
 
     expect(await screen.findByText("Resultado Orbit")).toBeInTheDocument();
+    expect(screen.getByText("Canal da busca")).toBeInTheDocument();
+    expect(screen.getByText("3:03")).toBeInTheDocument();
     expect(invokeMock).not.toHaveBeenCalledWith("inspect_media", expect.anything());
     expect(screen.queryByRole("button", { name: /Baixar|Salvar/i })).not.toBeInTheDocument();
 
@@ -237,9 +242,10 @@ describe("Orbit Save URL-first download flow", () => {
     await screen.findByText("Vídeo Orbit");
     await user.click(screen.getByRole("button", { name: /MP4.*1080p/i }));
     await user.click(screen.getByRole("button", { name: /Salvar vídeo MP4/i }));
-    listeners.get("download-complete")?.({ payload: {} });
+    listeners.get("download-complete")?.({ payload: { outputPath: "/Users/orbit/Downloads/video" } });
 
     expect(await screen.findByRole("heading", { name: "Download concluído" })).toBeInTheDocument();
+    expect(screen.getByText("/Users/orbit/Downloads/video")).toBeInTheDocument();
     expect(screen.getByText("Vídeo Orbit", { selector: "strong" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Vídeo Orbit" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Link do YouTube")).toHaveValue("");

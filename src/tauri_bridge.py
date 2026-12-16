@@ -218,6 +218,29 @@ def _combined_format_size(video_format: dict, audio_format: dict) -> tuple[int |
     return video_size + audio_size, video_is_exact and audio_is_exact
 
 
+def _compatible_merge_audio(video_format: dict, audio_formats: list[dict]) -> dict | None:
+    container = str(video_format.get("ext") or "").lower()
+    if container == "mp4":
+        return next(
+            (
+                audio for audio in audio_formats
+                if str(audio.get("ext") or "").lower() in ("m4a", "mp4")
+                and str(audio.get("acodec") or "").lower().startswith("mp4a")
+            ),
+            None,
+        )
+    if container == "webm":
+        return next(
+            (
+                audio for audio in audio_formats
+                if str(audio.get("ext") or "").lower() == "webm"
+                and any(codec in str(audio.get("acodec") or "").lower() for codec in ("opus", "vorbis"))
+            ),
+            None,
+        )
+    return None
+
+
 def _sort_formats(formats: list[dict], kind: str) -> list[dict]:
     if kind == "audio":
         return sorted(
@@ -239,7 +262,7 @@ def _sort_formats(formats: list[dict], kind: str) -> list[dict]:
     )
 
 
-def _normalized_inspection(info: dict) -> tuple[dict, dict[str, str]]:
+def _normalized_inspection(info: dict) -> tuple[dict, dict[str, dict[str, object]]]:
     formats = [
         fmt for fmt in (info.get("formats") or [])
         if isinstance(fmt, dict) and isinstance(fmt.get("format_id"), str) and fmt["format_id"]
@@ -254,11 +277,16 @@ def _normalized_inspection(info: dict) -> tuple[dict, dict[str, str]]:
         "video",
     )[:_MAX_FORMAT_OPTIONS]
 
-    selectors: dict[str, str] = {}
+    selectors: dict[str, dict[str, object]] = {}
     audio_options = []
     for fmt in audio_formats:
         option = _format_option(fmt, "audio", fmt["format_id"], False)
-        selectors[option["id"]] = option.pop("_selector")
+        selectors[option["id"]] = {
+            "selector": option.pop("_selector"),
+            "kind": "audio",
+            "requires_merge": False,
+            "merge_output_format": None,
+        }
         audio_options.append(option)
 
     for profile_id, container, bitrate in (
@@ -266,13 +294,18 @@ def _normalized_inspection(info: dict) -> tuple[dict, dict[str, str]]:
         ("audio_wav", "wav", None),
     ):
         option = _conversion_option(profile_id, container, duration, bitrate)
-        selectors[option["id"]] = f"profile:{option.pop('_profile')}"
+        selectors[option["id"]] = {
+            "selector": f"profile:{option.pop('_profile')}",
+            "kind": "audio",
+            "requires_merge": False,
+            "merge_output_format": None,
+        }
         audio_options.append(option)
 
-    merge_audio = audio_formats[0] if audio_formats else None
     video_options = []
     for fmt in video_formats:
         requires_merge = fmt.get("acodec") in (None, "none")
+        merge_audio = _compatible_merge_audio(fmt, audio_formats) if requires_merge else None
         if requires_merge and not merge_audio:
             continue
         selector = fmt["format_id"]
@@ -285,7 +318,12 @@ def _normalized_inspection(info: dict) -> tuple[dict, dict[str, str]]:
                 option.pop("filesize", None)
                 option.pop("filesizeEstimate", None)
                 option["filesize" if combined_is_exact else "filesizeEstimate"] = combined_size
-        selectors[option["id"]] = option.pop("_selector")
+        selectors[option["id"]] = {
+            "selector": option.pop("_selector"),
+            "kind": "video",
+            "requires_merge": requires_merge,
+            "merge_output_format": str(fmt.get("ext") or "").lower() if requires_merge else None,
+        }
         video_options.append(option)
 
     has_video = bool(video_options)
@@ -394,7 +432,13 @@ def cmd_search(data: dict) -> list:
             or ""
         )
         if url:
-            out.append({"title": title, "url": url, "thumbnail": thumb})
+            out.append({
+                "title": title,
+                "url": url,
+                "thumbnail": thumb,
+                "channel": entry.get("channel") or entry.get("uploader") or "",
+                "duration": _number(entry.get("duration")),
+            })
 
     return out
 
@@ -403,6 +447,7 @@ def cmd_download(data: dict) -> None:
     _ensure_import_path()
     import yt_dlp  # noqa: PLC0415
     from bridge_hooks import bridge_progress_hook  # noqa: PLC0415
+    from ffmpeg_utils import ensure_ffmpeg_for_profile  # noqa: PLC0415
     from functions_download import (  # noqa: PLC0415
         downloadAudio,
         downloadPlaylist,
@@ -438,6 +483,8 @@ def cmd_download(data: dict) -> None:
 
     selected_selector = None
     selected_profile_id = None
+    selected_requires_merge = False
+    selected_merge_output_format = None
     started_title = url_or_term
     if format_id:
         info = _inspect_info(url_or_term, cookies)
@@ -445,10 +492,15 @@ def cmd_download(data: dict) -> None:
         selected = selectors.get(format_id)
         if not selected:
             raise ValueError("formatId inválido para a mídia atual")
-        if selected.startswith("profile:"):
-            selected_profile_id = selected.removeprefix("profile:")
+        if selected["kind"] != mode:
+            raise ValueError("formatId não corresponde ao modo de download")
+        selector = str(selected["selector"])
+        if selector.startswith("profile:"):
+            selected_profile_id = selector.removeprefix("profile:")
         else:
-            selected_selector = selected
+            selected_selector = selector
+            selected_requires_merge = bool(selected["requires_merge"])
+            selected_merge_output_format = selected["merge_output_format"]
         started_title = media["title"]
     elif mode != "playlist":
         info_opts = {
@@ -463,6 +515,8 @@ def cmd_download(data: dict) -> None:
         if info:
             started_title = info.get("title") or url_or_term
 
+    if selected_selector and selected_requires_merge:
+        ensure_ffmpeg_for_profile("selected format", True)
     _emit_progress({"kind": "started", "mode": mode, "title": started_title})
     _emit_progress({"kind": "preparing", "title": started_title})
 
@@ -487,8 +541,9 @@ def cmd_download(data: dict) -> None:
 
     hook = [bridge_progress_hook]
 
+    completed_target = None
     if selected_profile_id:
-        downloadAudio(
+        completed_target = downloadAudio(
             url_or_term,
             target_dir,
             cookies,
@@ -496,22 +551,25 @@ def cmd_download(data: dict) -> None:
             progress_hooks=hook,
         )
     elif selected_selector:
-        downloadSelectedFormat(
+        completed_target = downloadSelectedFormat(
             url_or_term,
             target_dir,
             cookies,
             selected_selector,
             mode,
             progress_hooks=hook,
+            requires_merge=selected_requires_merge,
+            merge_output_format=selected_merge_output_format,
         )
     elif mode == "audio":
-        downloadAudio(url_or_term, target_dir, cookies, profile_id, progress_hooks=hook)
+        completed_target = downloadAudio(url_or_term, target_dir, cookies, profile_id, progress_hooks=hook)
     elif mode == "video":
-        downloadVideo(url_or_term, target_dir, cookies, profile_id, progress_hooks=hook)
+        completed_target = downloadVideo(url_or_term, target_dir, cookies, profile_id, progress_hooks=hook)
     else:
-        downloadPlaylist(url_or_term, target_dir, cookies, profile_id, progress_hooks=hook)
+        completed_target = downloadPlaylist(url_or_term, target_dir, cookies, profile_id, progress_hooks=hook)
 
-    _emit_progress({"kind": "batch-finished"})
+    _emit_progress({"kind": "batch-finished", "outputPath": completed_target})
+    return completed_target
 
 
 def main() -> int:

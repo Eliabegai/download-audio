@@ -111,10 +111,31 @@ class TauriBridgeTests(unittest.TestCase):
         )
         self.assertEqual([option["id"] for option in media["videoOptions"]], ["video:137", "video:18"])
         self.assertTrue(media["videoOptions"][0]["requiresMerge"])
-        self.assertEqual(media["videoOptions"][0]["filesizeEstimate"], 35_000_000)
+        self.assertEqual(media["videoOptions"][0]["filesizeEstimate"], 34_000_000)
         self.assertNotIn("selector", media["videoOptions"][0])
 
-    def test_selected_video_uses_a_backend_created_merge_selector(self):
+    def test_search_includes_channel_and_duration(self):
+        search_info = {
+            "entries": [{
+                "id": "result123",
+                "title": "Search result",
+                "thumbnail": "https://img.example/result.jpg",
+                "channel": "Search channel",
+                "duration": 183,
+            }]
+        }
+        with patch.dict(sys.modules, {"yt_dlp": fake_yt_dlp(search_info)}):
+            results = tauri_bridge.cmd_search({"query": "Orbit", "limit": 5})
+
+        self.assertEqual(results, [{
+            "title": "Search result",
+            "url": "https://www.youtube.com/watch?v=result123",
+            "thumbnail": "https://img.example/result.jpg",
+            "channel": "Search channel",
+            "duration": 183,
+        }])
+
+    def test_selected_video_uses_a_compatible_merge_selector_and_container(self):
         downloads = fake_downloader()
         with patch.dict(
             sys.modules,
@@ -124,7 +145,22 @@ class TauriBridgeTests(unittest.TestCase):
                 {"input": DIRECT_URL, "mode": "video", "formatId": "video:137"}
             )
 
-        self.assertEqual(downloads.downloadSelectedFormat.call_args.args[3], "137+251")
+        self.assertEqual(downloads.downloadSelectedFormat.call_args.args[3], "137+140")
+        self.assertTrue(downloads.downloadSelectedFormat.call_args.kwargs["requires_merge"])
+        self.assertEqual(downloads.downloadSelectedFormat.call_args.kwargs["merge_output_format"], "mp4")
+
+    def test_selected_format_kind_must_match_download_mode(self):
+        downloads = fake_downloader()
+        with patch.dict(
+            sys.modules,
+            {"yt_dlp": fake_yt_dlp(MEDIA_INFO), "functions_download": downloads},
+        ), patch.object(tauri_bridge, "_emit_progress") as emit_progress:
+            with self.assertRaisesRegex(ValueError, "não corresponde"):
+                tauri_bridge.cmd_download(
+                    {"input": DIRECT_URL, "mode": "audio", "formatId": "video:137"}
+                )
+        emit_progress.assert_not_called()
+        downloads.downloadSelectedFormat.assert_not_called()
 
     def test_selected_format_must_exist_in_fresh_inspection(self):
         downloads = fake_downloader()

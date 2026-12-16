@@ -8,6 +8,8 @@ type SearchItem = {
   title: string;
   url: string;
   thumbnail: string;
+  channel?: string;
+  duration?: number;
 };
 
 type DownloadMode = "audio" | "video" | "playlist";
@@ -56,6 +58,9 @@ type ProgressPayload = {
   attempt?: number | null;
 };
 
+type DownloadCompletePayload = {
+  outputPath?: string;
+};
 type DownloadProgressState = {
   percent: number;
   speed: string;
@@ -208,6 +213,7 @@ export default function App() {
   const [isSearching, setIsSearching] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [completedItem, setCompletedItem] = useState<string | null>(null);
+  const [completedOutputPath, setCompletedOutputPath] = useState<string | null>(null);
   const activeDownloadTitle = useRef("");
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState>({
     percent: 0, speed: "", eta: "", title: "", done: 0, total: 0, logs: []
@@ -273,9 +279,10 @@ export default function App() {
         setStatus("Erro em um item da fila.");
       }
     }).then((unlisten) => { unlistenProgress = unlisten; });
-    listen("download-complete", () => {
+    listen<DownloadCompletePayload>("download-complete", (event) => {
       setIsDownloading(false);
       setCompletedItem(activeDownloadTitle.current || "Seu download");
+      setCompletedOutputPath(event.payload.outputPath || null);
       clearDownloadForm();
       setStatus("Download concluído.");
       setDownloadProgress((current) => ({ ...current, percent: 100, done: current.total || Math.max(1, current.done), logs: prependUniqueLog(current.logs, "Download concluído.") }));
@@ -301,6 +308,7 @@ export default function App() {
 
   function startNewDownload() {
     setCompletedItem(null);
+    setCompletedOutputPath(null);
     setDownloadProgress({ percent: 0, speed: "", eta: "", title: "", done: 0, total: 0, logs: [] });
     setStatus("Pronto para analisar um link.");
   }
@@ -370,6 +378,7 @@ export default function App() {
     const title = selectedMedia?.title || request.input;
     activeDownloadTitle.current = title;
     setCompletedItem(null);
+    setCompletedOutputPath(null);
     setLoading(true);
     setIsDownloading(true);
     setStatus("Iniciando download.");
@@ -430,13 +439,13 @@ export default function App() {
             <form className="entry-form" onSubmit={handleSearch}>
               <label htmlFor="input-search">Título ou artista</label>
               <div className="input-action"><IconSearch /><input id="input-search" value={inputValue} onChange={(event) => setInputValue(event.target.value)} placeholder="Ex.: artista e nome da música" autoComplete="off" /><button className="btn btn-primary" disabled={loading}>Buscar</button></div>
-              <p className="helper">A busca só encontra resultados. Escolha um deles para analisar formatos.</p>
+              <p className="helper">A busca só encontra resultados. Escolha um deles para analisar formatos. Para baixar uma playlist, cole a URL no modo Link do YouTube.</p>
             </form>
           )}
         </section>
 
         {isSearching && <p className="loading" role="status">Buscando no YouTube.</p>}
-        {searchResults.length > 0 && <section className="panel" aria-labelledby="search-results-title"><h2 id="search-results-title">Resultados encontrados</h2><ul className="result-list">{searchResults.map((item) => <li key={item.url}><article className="result-card">{item.thumbnail ? <img src={item.thumbnail} alt="" /> : <div className="thumbnail-placeholder" aria-hidden="true" />}<div><h3>{item.title}</h3><button type="button" className="btn btn-secondary" onClick={() => selectSearchResult(item)} disabled={loading} aria-label={`Escolher ${item.title}`}>Escolher</button></div></article></li>)}</ul></section>}
+        {searchResults.length > 0 && <section className="panel" aria-labelledby="search-results-title"><h2 id="search-results-title">Resultados encontrados</h2><ul className="result-list">{searchResults.map((item) => <li key={item.url}><article className="result-card">{item.thumbnail ? <img src={item.thumbnail} alt="" /> : <div className="thumbnail-placeholder" aria-hidden="true" />}<div><h3>{item.title}</h3>{item.channel && <p>{item.channel}</p>}{item.duration != null && <p>{formatDuration(item.duration)}</p>}<button type="button" className="btn btn-secondary" onClick={() => selectSearchResult(item)} disabled={loading} aria-label={`Escolher ${item.title}`}>Escolher</button></div></article></li>)}</ul></section>}
 
         {selectedMedia && !completedItem && <section className="media-panel" aria-labelledby="selected-media-title">
           <div className="media-summary">
@@ -474,7 +483,7 @@ export default function App() {
         {completedItem && <section className="completion-panel" role="status" aria-live="polite">
           <p className="eyebrow">Concluído</p>
           <h2>Download concluído</h2>
-          <p><strong>{completedItem}</strong> foi salvo. A pasta de saída foi mantida para o próximo download.</p>
+          <p><strong>{completedItem}</strong> foi salvo{completedOutputPath ? <> em <strong>{completedOutputPath}</strong></> : ""}. A pasta de saída foi mantida para o próximo download.</p>
           <button type="button" className="btn btn-primary" onClick={startNewDownload}>Novo download</button>
         </section>}
 
