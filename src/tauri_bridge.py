@@ -399,8 +399,8 @@ def cmd_search(data: dict) -> list:
     if len(query) < 2:
         raise ValueError("query muito curta")
 
-    limit = int(data.get("limit") or 5)
-    limit = max(1, min(limit, 5))
+    limit = int(data.get("limit") or 6)
+    limit = max(1, min(limit, 6))
 
     cookies = _cookies_path(data)
     opts: dict = {

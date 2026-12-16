@@ -17,6 +17,7 @@ DIRECT_URL = "https://www.youtube.com/watch?v=example123"
 class FakeYoutubeDL:
     info = {}
     calls = []
+    extract_urls = []
 
     def __init__(self, opts):
         self.opts = opts
@@ -28,13 +29,15 @@ class FakeYoutubeDL:
     def __exit__(self, *_args):
         return False
 
-    def extract_info(self, _url, download=False):
+    def extract_info(self, url, download=False):
+        self.__class__.extract_urls.append(url)
         return self.__class__.info
 
 
 def fake_yt_dlp(info):
     FakeYoutubeDL.info = info
     FakeYoutubeDL.calls = []
+    FakeYoutubeDL.extract_urls = []
     return types.SimpleNamespace(YoutubeDL=FakeYoutubeDL)
 
 
@@ -134,6 +137,26 @@ class TauriBridgeTests(unittest.TestCase):
             "channel": "Search channel",
             "duration": 183,
         }])
+
+    def test_search_requests_and_returns_up_to_six_results(self):
+        search_info = {
+            "entries": [{
+                "id": f"result{index}",
+                "title": f"Search result {index}",
+            } for index in range(1, 7)]
+        }
+        with patch.dict(sys.modules, {"yt_dlp": fake_yt_dlp(search_info)}):
+            results = tauri_bridge.cmd_search({"query": "Orbit", "limit": 6})
+
+        self.assertEqual(FakeYoutubeDL.extract_urls, ["ytsearch6:Orbit"])
+        self.assertEqual([result["title"] for result in results], [
+            "Search result 1",
+            "Search result 2",
+            "Search result 3",
+            "Search result 4",
+            "Search result 5",
+            "Search result 6",
+        ])
 
     def test_selected_video_uses_a_compatible_merge_selector_and_container(self):
         downloads = fake_downloader()

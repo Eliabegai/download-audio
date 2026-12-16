@@ -173,6 +173,15 @@ describe("Orbit Save URL-first download flow", () => {
     });
   });
 
+  it("informa que a busca pode retornar menos de seis resultados", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Pesquisar por título" }));
+
+    expect(screen.getByText(/A busca mostra até seis resultados disponíveis/i)).toBeInTheDocument();
+  });
+
   it("solicita e exibe os seis primeiros resultados da busca por título", async () => {
     const user = userEvent.setup();
     const results = Array.from({ length: 6 }, (_, index) => ({

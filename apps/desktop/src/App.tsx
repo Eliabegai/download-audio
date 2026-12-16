@@ -452,7 +452,7 @@ export default function App() {
             <form className="entry-form" onSubmit={handleSearch}>
               <label htmlFor="input-search">Título ou artista</label>
               <div className="input-action"><IconSearch /><input id="input-search" value={inputValue} onChange={(event) => setInputValue(event.target.value)} placeholder="Ex.: artista e nome da música" autoComplete="off" /><button className="btn btn-primary" disabled={loading}>Buscar</button></div>
-              <p className="helper">A busca só encontra resultados. Escolha um deles para analisar formatos. Para baixar uma playlist, cole a URL no modo Link do YouTube.</p>
+              <p className="helper">A busca mostra até seis resultados disponíveis. Escolha um deles para analisar formatos. Para baixar uma playlist, cole a URL no modo Link do YouTube.</p>
             </form>
           )}
         </section>
