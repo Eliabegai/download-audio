@@ -78,11 +78,19 @@ h1 { margin-bottom: 3px; font-size: 22px; letter-spacing: -.03em; }
 .loading { color: var(--orbit-mint); font-size: 13px; font-weight: 650; }
 .result-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); list-style: none; gap: 10px; margin: 0; padding: 0; }
 .result-card { display: grid; width: 100%; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-raised); color: var(--ink); text-align: left; cursor: pointer; }
-.result-card:hover:not(:disabled) { border-color: var(--orbit-violet); background: var(--orbit-violet-soft); }
-.result-card:disabled { cursor: not-allowed; opacity: .55; }
+.result-card:hover, .result-card.selected { border-color: var(--orbit-violet); background: var(--orbit-violet-soft); }
 .result-card img, .result-card .thumbnail-placeholder { width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; object-fit: cover; background: var(--surface-hover); }
+.result-card-info { display: grid; gap: 3px; min-width: 0; }
 .result-card h3 { margin: 2px 0 0; font-size: 14px; }
 .result-card p { margin: 0; color: var(--muted); font-size: 13px; }
+.search-results.compact .result-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.search-results.compact .result-card { grid-template-columns: 80px minmax(0, 1fr); align-items: center; gap: 10px; padding: 8px; }
+.search-results.compact .result-card img, .search-results.compact .result-card .thumbnail-placeholder { width: 80px; height: 45px; aspect-ratio: auto; }
+.search-results.compact .result-card h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-results.compact .result-card-info { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+.search-results.compact .result-card-info h3 { grid-column: 1 / -1; }
+.search-results.compact .result-card-info p { font-size: 12px; }
+.inspection-loading { margin: 18px 0 0; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-raised); color: var(--orbit-mint); font-size: 13px; font-weight: 650; }
 .media-summary { gap: 16px; padding-bottom: 22px; border-bottom: 1px solid var(--border); }
 .media-summary img, .media-summary .thumbnail-placeholder { width: 144px; height: 81px; flex: none; border-radius: 12px; object-fit: cover; background: var(--surface-raised); }
 .media-summary h2 { margin-bottom: 5px; }

@@ -173,6 +173,119 @@ describe("Orbit Save URL-first download flow", () => {
     });
   });
 
+  it("mantém os resultados em cards compactos após selecionar uma versão", async () => {
+    const user = userEvent.setup();
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "search_youtube") {
+        return Promise.resolve([
+          {
+            title: "Versão de Estúdio",
+            url: "https://www.youtube.com/watch?v=studio",
+            thumbnail: "https://example.com/studio.jpg",
+            channel: "Artista Orbit",
+            duration: 183
+          },
+          {
+            title: "Versão Ao Vivo",
+            url: "https://www.youtube.com/watch?v=live",
+            thumbnail: "https://example.com/live.jpg",
+            channel: "Artista Orbit",
+            duration: 201
+          }
+        ]);
+      }
+      if (command === "inspect_media") return Promise.resolve(inspectedMedia);
+      return Promise.resolve();
+    });
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Pesquisar por título" }));
+    await user.type(screen.getByLabelText("Título ou artista"), "Orbit");
+    await user.click(screen.getByRole("button", { name: "Buscar" }));
+    await user.click(await screen.findByRole("button", { name: "Selecionar Versão de Estúdio" }));
+
+    const resultsPanel = screen.getByRole("heading", { name: "Resultados encontrados" }).closest("section");
+    expect(resultsPanel).toHaveClass("search-results", "compact");
+    const selectedCard = screen.getByRole("button", { name: "Selecionar Versão de Estúdio" });
+    expect(selectedCard).toHaveClass("selected");
+    expect(selectedCard).toHaveAttribute("aria-pressed", "true");
+    expect(within(selectedCard).getByText("Artista Orbit")).toBeInTheDocument();
+    expect(within(selectedCard).getByText("3:03")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Selecionar Versão Ao Vivo" })).toBeEnabled();
+  });
+
+  it("permite trocar a seleção enquanto a inspeção está pendente", async () => {
+    const user = userEvent.setup();
+    let resolveFirstInspection: (value: typeof inspectedMedia) => void;
+    const firstInspection = new Promise<typeof inspectedMedia>((resolve) => { resolveFirstInspection = resolve; });
+    let resolveSecondInspection: (value: typeof inspectedMedia) => void;
+    const secondInspection = new Promise<typeof inspectedMedia>((resolve) => { resolveSecondInspection = resolve; });
+    invokeMock.mockImplementation((command: string, args?: { url?: string }) => {
+      if (command === "search_youtube") {
+        return Promise.resolve([
+          { title: "Primeira versão", url: "https://www.youtube.com/watch?v=first", thumbnail: "", channel: "Canal", duration: 120 },
+          { title: "Segunda versão", url: "https://www.youtube.com/watch?v=second", thumbnail: "", channel: "Canal", duration: 180 }
+        ]);
+      }
+      if (command === "inspect_media") return args?.url?.includes("first") ? firstInspection : secondInspection;
+      return Promise.resolve();
+    });
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Pesquisar por título" }));
+    await user.type(screen.getByLabelText("Título ou artista"), "Orbit");
+    await user.click(screen.getByRole("button", { name: "Buscar" }));
+    await user.click(await screen.findByRole("button", { name: "Selecionar Primeira versão" }));
+    expect(screen.getByText("Carregando opções disponíveis.")).toBeInTheDocument();
+
+    const secondCard = screen.getByRole("button", { name: "Selecionar Segunda versão" });
+    await user.click(secondCard);
+
+    expect(secondCard).toBeEnabled();
+    expect(secondCard).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Selecionar Primeira versão" })).toHaveAttribute("aria-pressed", "false");
+    expect(invokeMock).toHaveBeenCalledWith("inspect_media", { url: "https://www.youtube.com/watch?v=first" });
+    expect(invokeMock).toHaveBeenCalledWith("inspect_media", { url: "https://www.youtube.com/watch?v=second" });
+
+    resolveFirstInspection!(inspectedMedia);
+    resolveSecondInspection!(inspectedMedia);
+  });
+
+  it("ignora os dados de inspeção antigos após trocar de resultado", async () => {
+    const user = userEvent.setup();
+    const firstMedia = { ...inspectedMedia, url: "https://www.youtube.com/watch?v=first", title: "Primeira versão" };
+    const secondMedia = { ...inspectedMedia, url: "https://www.youtube.com/watch?v=second", title: "Segunda versão" };
+    let resolveFirstInspection: (value: typeof inspectedMedia) => void;
+    const firstInspection = new Promise<typeof inspectedMedia>((resolve) => { resolveFirstInspection = resolve; });
+    let resolveSecondInspection: (value: typeof inspectedMedia) => void;
+    const secondInspection = new Promise<typeof inspectedMedia>((resolve) => { resolveSecondInspection = resolve; });
+    invokeMock.mockImplementation((command: string, args?: { url?: string }) => {
+      if (command === "search_youtube") {
+        return Promise.resolve([
+          { title: "Primeira versão", url: firstMedia.url, thumbnail: "", channel: "Canal", duration: 120 },
+          { title: "Segunda versão", url: secondMedia.url, thumbnail: "", channel: "Canal", duration: 180 }
+        ]);
+      }
+      if (command === "inspect_media") return args?.url === firstMedia.url ? firstInspection : secondInspection;
+      return Promise.resolve();
+    });
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Pesquisar por título" }));
+    await user.type(screen.getByLabelText("Título ou artista"), "Orbit");
+    await user.click(screen.getByRole("button", { name: "Buscar" }));
+    await user.click(await screen.findByRole("button", { name: "Selecionar Primeira versão" }));
+    await user.click(screen.getByRole("button", { name: "Selecionar Segunda versão" }));
+
+    resolveSecondInspection!(secondMedia);
+    expect(await screen.findByRole("heading", { level: 2, name: "Segunda versão" })).toBeInTheDocument();
+    resolveFirstInspection!(firstMedia);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 2, name: "Segunda versão" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { level: 2, name: "Primeira versão" })).not.toBeInTheDocument();
+    });
+  });
+
   it("oferece a playlist como escolha contextual após analisar uma URL com lista", async () => {
     const user = userEvent.setup();
     const playlistUrl = "https://www.youtube.com/watch?v=orbit&list=PL-orbit";

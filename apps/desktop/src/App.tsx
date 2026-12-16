@@ -203,6 +203,9 @@ export default function App() {
   const [playlistUrl, setPlaylistUrl] = useState<string | null>(null);
   const [playlistIntent, setPlaylistIntent] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchItem[]>([]);
+  const [selectedSearchResult, setSelectedSearchResult] = useState<SearchItem | null>(null);
+  const [isInspecting, setIsInspecting] = useState(false);
+  const inspectionRequest = useRef(0);
   const [optionFilter, setOptionFilter] = useState<OptionFilter>("all");
   const [selectedOption, setSelectedOption] = useState<InspectedFormat | null>(null);
   const [selectedOptionType, setSelectedOptionType] = useState<"audio" | "video" | null>(null);
@@ -291,7 +294,10 @@ export default function App() {
   }, []);
 
   function clearInspection() {
+    inspectionRequest.current += 1;
+    setIsInspecting(false);
     setSelectedMedia(null);
+    setSelectedSearchResult(null);
     setPlaylistUrl(null);
     setPlaylistIntent(false);
     setSelectedOption(null);
@@ -313,23 +319,30 @@ export default function App() {
     setStatus("Pronto para analisar um link.");
   }
 
-  async function inspectUrl(url: string) {
+  async function inspectUrl(url: string, searchResult?: SearchItem) {
+    const requestId = inspectionRequest.current + 1;
+    inspectionRequest.current = requestId;
     setCompletedItem(null);
-    setLoading(true);
-    setStatus("Analisando link.");
+    setIsInspecting(true);
+    setSelectedMedia(null);
+    setSelectedSearchResult(searchResult || null);
+    setPlaylistUrl(null);
+    setPlaylistIntent(false);
+    setSelectedOption(null);
+    setSelectedOptionType(null);
+    setOptionFilter("all");
     try {
       const media = await invoke<InspectedMedia>("inspect_media", { url });
+      if (inspectionRequest.current !== requestId) return;
       setSelectedMedia(media);
       setPlaylistUrl(isPlaylistUrl(url) ? url : null);
-      setPlaylistIntent(false);
-      setSelectedOption(null);
-      setSelectedOptionType(null);
       setStatus("Escolha uma opção de download.");
     } catch (error) {
+      if (inspectionRequest.current !== requestId) return;
       clearInspection();
       setStatus(`Não foi possível analisar este link: ${String(error)}`);
     } finally {
-      setLoading(false);
+      if (inspectionRequest.current === requestId) setIsInspecting(false);
     }
   }
 
@@ -370,8 +383,7 @@ export default function App() {
 
   async function selectSearchResult(item: SearchItem) {
     setInputValue(item.url);
-    setSearchResults([]);
-    await inspectUrl(item.url);
+    await inspectUrl(item.url, item);
   }
 
   function startDownload(request: { input: string; mode: DownloadMode; selectedFormatId?: string; profileId?: FormatProfile }) {
@@ -414,6 +426,7 @@ export default function App() {
     }
   }
 
+  const mediaSummary = selectedMedia || selectedSearchResult;
   const selectedAction = selectedOption && selectedOptionType
     ? `Salvar ${selectedOptionType === "audio" ? selectedOption.container.toUpperCase() : `vídeo ${selectedOption.container.toUpperCase()}`}`
     : "Escolha um formato";
@@ -432,7 +445,7 @@ export default function App() {
           {entryMode === "url" ? (
             <form className="entry-form" onSubmit={handleUrlSubmit}>
               <label htmlFor="input-url">Link do YouTube</label>
-              <div className="input-action"><IconSearch /><input id="input-url" value={inputValue} onChange={(event) => { setInputValue(event.target.value); clearInspection(); }} placeholder="Cole a URL do vídeo ou da playlist" autoComplete="off" /><button className="btn btn-primary" disabled={loading}>Analisar link</button></div>
+              <div className="input-action"><IconSearch /><input id="input-url" value={inputValue} onChange={(event) => { setInputValue(event.target.value); clearInspection(); }} placeholder="Cole a URL do vídeo ou da playlist" autoComplete="off" /><button className="btn btn-primary" disabled={loading || isInspecting}>Analisar link</button></div>
               <p className="helper">Cole uma URL para ver as opções reais antes de baixar. Se ela incluir uma playlist, você poderá escolhê-la depois da análise.</p>
             </form>
           ) : (
@@ -445,19 +458,23 @@ export default function App() {
         </section>
 
         {isSearching && <p className="loading" role="status">Buscando no YouTube.</p>}
-        {searchResults.length > 0 && <section className="panel" aria-labelledby="search-results-title"><h2 id="search-results-title">Resultados encontrados</h2><ul className="result-list">{searchResults.map((item) => <li key={item.url}><button type="button" className="result-card" onClick={() => selectSearchResult(item)} disabled={loading} aria-label={`Selecionar ${item.title}`}>{item.thumbnail ? <img src={item.thumbnail} alt="" /> : <div className="thumbnail-placeholder" aria-hidden="true" />}<h3>{item.title}</h3>{item.channel && <p>{item.channel}</p>}{item.duration != null && <p>{formatDuration(item.duration)}</p>}</button></li>)}</ul></section>}
+        {searchResults.length > 0 && <section className={`panel search-results${selectedSearchResult ? " compact" : ""}`} aria-labelledby="search-results-title"><h2 id="search-results-title">Resultados encontrados</h2><ul className="result-list">{searchResults.map((item) => {
+          const isSelected = selectedSearchResult?.url === item.url;
+          return <li key={item.url}><button type="button" className={`result-card${isSelected ? " selected" : ""}`} onClick={() => selectSearchResult(item)} aria-label={`Selecionar ${item.title}`} aria-pressed={isSelected}>{item.thumbnail ? <img src={item.thumbnail} alt="" /> : <div className="thumbnail-placeholder" aria-hidden="true" />}<div className="result-card-info"><h3>{item.title}</h3>{item.channel && <p>{item.channel}</p>}{item.duration != null && <p>{formatDuration(item.duration)}</p>}</div></button></li>;
+        })}</ul></section>}
 
-        {selectedMedia && !completedItem && <section className="media-panel" aria-labelledby="selected-media-title">
+        {mediaSummary && !completedItem && <section className="media-panel" aria-labelledby="selected-media-title">
           <div className="media-summary">
-            {selectedMedia.thumbnail ? <img src={selectedMedia.thumbnail} alt="" /> : <div className="thumbnail-placeholder" aria-hidden="true" />}
+            {mediaSummary.thumbnail ? <img src={mediaSummary.thumbnail} alt="" /> : <div className="thumbnail-placeholder" aria-hidden="true" />}
             <div>
               <p className="eyebrow">Mídia selecionada</p>
-              <h2 id="selected-media-title">{selectedMedia.title}</h2>
-              {selectedMedia.channel && <p>{selectedMedia.channel}</p>}
-              {selectedMedia.duration && <p>{formatDuration(selectedMedia.duration)}</p>}
+              <h2 id="selected-media-title">{mediaSummary.title}</h2>
+              {mediaSummary.channel && <p>{mediaSummary.channel}</p>}
+              {mediaSummary.duration && <p>{formatDuration(mediaSummary.duration)}</p>}
               <button type="button" className="link-button" onClick={() => { clearInspection(); setInputValue(""); }}>Usar outro link</button>
             </div>
           </div>
+          {isInspecting ? <p className="inspection-loading" role="status">Carregando opções disponíveis.</p> : <>
           {playlistUrl && <aside className="playlist-choice">
             <div><strong>Este link também contém uma playlist.</strong><p>Continue com este vídeo ou baixe a playlist inteira em áudio.</p></div>
             <button type="button" className="btn btn-secondary" onClick={() => { setPlaylistIntent((current) => !current); setSelectedOption(null); setSelectedOptionType(null); }}>{playlistIntent ? "Baixar como vídeo único" : "Usar como playlist"}</button>
@@ -477,7 +494,7 @@ export default function App() {
                 </button>;
               })}</div>
             </section>)}</div>
-          </>}
+          </>}</>}
         </section>}
 
         {completedItem && <section className="completion-panel" role="status" aria-live="polite">
