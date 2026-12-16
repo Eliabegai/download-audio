@@ -122,6 +122,8 @@ describe("Orbit Save URL-first download flow", () => {
     expect(audioCards[0]).toHaveTextContent("1.2 MB");
     expect(audioCards[1]).toHaveTextContent("3.8 MB");
     expect(audioCards[audioCards.length - 1]).toHaveTextContent("Tamanho indisponível");
+    expect(within(audioCards[audioCards.length - 1]).getByText("-", { selector: ".option-chip" })).toBeInTheDocument();
+    expect(audioCards[audioCards.length - 1]).not.toHaveTextContent("Sem dados do extrator");
     expect(screen.getAllByText("Tamanho estimado")).not.toHaveLength(0);
     expect(screen.getByText(/MP3 convertido.*192 kbps/i)).toBeInTheDocument();
     expect(screen.getByText(/PCM sem compressão.*não melhora/i)).toBeInTheDocument();

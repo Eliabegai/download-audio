@@ -148,7 +148,7 @@ function optionGroups(option: InspectedFormat, type: "audio" | "video"): OptionG
     ? { label: "Tamanho fornecido", values: [formatBytes(option.filesize)] }
     : option.filesizeEstimate != null
       ? { label: "Tamanho estimado", values: [formatBytes(option.filesizeEstimate)] }
-      : { label: "Tamanho indisponível", values: ["Sem dados do extrator"] };
+      : { label: "Tamanho indisponível", values: ["-"] };
   const technical = option.conversion
     ? [`Conversão: ${option.container.toUpperCase()}`]
     : type === "video"
